@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Ensembles — 3D Anime Office</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <div class="logo">AE</div>
+      <div>
+        <h1>AI Ensembles &mdash; 3D Anime Office</h1>
+        <p class="subtitle">Watch up to 3 Jira tickets travel through the office at once &mdash; Product &rarr; Engineering &rarr; QA &rarr; Review &rarr; DevOps</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <span class="pill" id="office-state-pill">🛋️ Idle &mdash; agents relaxing</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 3D scene -->
+    <section class="scene-panel">
+      <div id="scene-container">
+        <div id="webgl-error" class="webgl-error" hidden>
+          <strong>WebGL is not available in this browser.</strong><br>
+          The 3D office needs WebGL to render. Try a modern browser with hardware acceleration enabled &mdash; the ticket queue on the right still works as a list.
+        </div>
+        <div class="scene-hint">🖱️ Drag to rotate &nbsp;•&nbsp; Scroll to zoom</div>
+      </div>
+
+      <div class="now-working">
+        <div class="now-working-head">
+          <span class="now-working-label">Now working on</span>
+          <span class="stage-badge" id="stage-label">Couch time</span>
+        </div>
+        <div id="active-list" class="active-list">
+          <div class="current-title">No ticket in progress &mdash; agents are watching Netflix.</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btn-new-ticket" class="btn btn-primary">▶ New ticket</button>
+        <form id="ticket-form" class="ticket-form">
+          <input type="text" id="ticket-title" placeholder="Custom ticket title…" maxlength="80" required>
+          <select id="ticket-type" aria-label="Ticket type">
+            <option value="Epic">Epic</option>
+            <option value="Feature">Feature</option>
+            <option value="Story" selected>Story</option>
+            <option value="Task">Task</option>
+          </select>
+          <button type="submit" class="btn btn-secondary">+ Add ticket</button>
+        </form>
+        <button id="btn-reset" class="btn btn-ghost">↺ Reset</button>
+      </div>
+    </section>
+
+    <!-- Side panel -->
+    <aside class="side-panel">
+      <section class="panel-section">
+        <h2>Ticket queue <span class="count-badge" id="ticket-count">4</span></h2>
+        <p class="panel-hint" id="queue-hint">Click a queued ticket to start it.</p>
+        <ul id="queue-list" class="queue-list"></ul>
+      </section>
+
+      <section class="panel-section">
+        <h2>Agents</h2>
+        <p class="panel-hint">What each agent is doing right now.</p>
+        <ul id="agent-list" class="agent-list"></ul>
+      </section>
+
+      <section class="panel-section legend">
+        <h2>Departments</h2>
+        <ul class="legend-list">
+          <li><span class="dot dot-product"></span> Product</li>
+          <li><span class="dot dot-engineering"></span> Engineering</li>
+          <li><span class="dot dot-qa"></span> QA</li>
+          <li><span class="dot dot-review"></span> Review</li>
+          <li><span class="dot dot-devops"></span> DevOps</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

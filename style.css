@@ -1,0 +1,345 @@
+/* AI Ensembles — 3D Anime Office : dark theme UI */
+:root {
+  --bg: #0f1117;
+  --bg-soft: #171a23;
+  --panel: #1b1f2b;
+  --panel-2: #222838;
+  --border: #2c3347;
+  --text: #e8eaf2;
+  --muted: #9aa3b8;
+  --accent: #6c8cff;
+  --accent-2: #8b5cf6;
+  --green: #22c55e;
+  --blue: #3b82f6;
+  --orange: #f97316;
+  --purple: #a855f7;
+  --red: #ef4444;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  min-height: 100vh;
+}
+
+/* ---------- Header ---------- */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  background: linear-gradient(90deg, #141824, #1b1530);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.header-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+
+.logo {
+  width: 44px; height: 44px; flex: 0 0 44px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  font-weight: 800; font-size: 17px; letter-spacing: .5px;
+  box-shadow: 0 4px 16px rgba(108, 140, 255, .45);
+}
+
+.app-header h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+.subtitle { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+
+.pill {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---------- Layout ---------- */
+.layout {
+  display: flex;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  align-items: stretch;
+}
+
+.scene-panel { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+#scene-container {
+  position: relative;
+  width: 100%;
+  height: 560px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #0b0d13;
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .45);
+}
+
+#scene-container canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+.scene-hint {
+  position: absolute;
+  left: 12px; bottom: 10px;
+  background: rgba(10, 12, 20, .72);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.webgl-error {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  text-align: center;
+  padding: 24px;
+  background: #141824;
+  color: var(--text);
+  line-height: 1.6;
+  z-index: 5;
+}
+
+/* ---------- Now-working card ---------- */
+.now-working {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.now-working-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.now-working-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; }
+
+.stage-badge {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stage-badge.active { background: #12351f; border-color: #1f7a3d; color: #7ee2a8; }
+
+.current-title { font-size: 17px; font-weight: 650; margin: 8px 0 6px; }
+
+.status-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.progress-label { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }
+
+.progress-track {
+  height: 9px;
+  background: #0c0e15;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .25s ease;
+}
+
+/* ---------- Controls ---------- */
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+.btn {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 14px; font-weight: 650;
+  cursor: pointer;
+  color: var(--text);
+  background: var(--panel);
+  transition: filter .15s ease, transform .05s ease;
+}
+.btn:hover { filter: brightness(1.2); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; box-shadow: 0 4px 16px rgba(108, 140, 255, .35); }
+.btn-secondary { background: var(--panel-2); }
+.btn-ghost { background: transparent; }
+
+.ticket-form { display: flex; gap: 8px; flex: 1 1 320px; min-width: 0; }
+.ticket-form input[type="text"] {
+  flex: 1 1 auto; min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 14px;
+  outline: none;
+}
+.ticket-form input[type="text"]:focus { border-color: var(--accent); }
+.ticket-form select {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 10px 8px;
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+}
+
+/* ---------- Side panel ---------- */
+.side-panel {
+  flex: 0 0 350px;
+  display: flex; flex-direction: column; gap: 16px;
+  min-width: 0;
+}
+
+.panel-section {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.panel-section h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+.panel-hint { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+
+.count-badge {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Jira-style ticket cards */
+.queue-list, .agent-list, .legend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.ticket-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--muted);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.ticket-card:hover { background: #28304a; }
+.ticket-card.active { border-left-color: var(--accent); background: #26304d; }
+.ticket-card.done { opacity: .6; cursor: default; }
+
+.ticket-top { display: flex; align-items: center; gap: 8px; }
+.ticket-id { color: var(--muted); font-size: 12px; font-weight: 600; }
+.ticket-title { font-weight: 600; font-size: 14px; flex: 1; min-width: 0; }
+
+.badge {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px;
+  border-radius: 6px; padding: 3px 7px; white-space: nowrap; color: #fff;
+}
+.badge-epic   { background: #7c3aed; }
+.badge-feature{ background: #0e7490; }
+.badge-story  { background: #15803d; }
+.badge-task   { background: #1d4ed8; }
+
+.ticket-status { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.ticket-status .status-pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px; font-weight: 650;
+  background: #2a3042; color: var(--text);
+}
+.status-pill.in-progress { background: #12351f; color: #7ee2a8; }
+.status-pill.done { background: #1e293b; color: #94a3b8; }
+
+.empty-note { color: var(--muted); font-size: 13px; text-align: center; padding: 12px 0; }
+
+/* Agent list */
+.agent-row {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.agent-avatar {
+  width: 30px; height: 30px; flex: 0 0 30px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 13px; color: #fff;
+}
+.agent-info { flex: 1; min-width: 0; }
+.agent-name { font-weight: 650; font-size: 14px; }
+.agent-dept { font-size: 12px; color: var(--muted); }
+.agent-doing { font-size: 12.5px; color: var(--text); text-align: right; max-width: 46%; }
+
+.legend-list { gap: 6px; }
+.legend-list li { display: flex; align-items: center; gap: 9px; font-size: 13.5px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.dot-product    { background: var(--blue); }
+.dot-engineering{ background: var(--green); }
+.dot-qa         { background: var(--orange); }
+.dot-review     { background: var(--purple); }
+.dot-devops     { background: var(--red); }
+
+/* ---------- Multi-ticket rows & waiting state ---------- */
+.active-list { display: flex; flex-direction: column; gap: 10px; }
+
+.active-row {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.active-row-top { display: flex; align-items: center; gap: 8px; }
+.active-row-title { font-weight: 600; font-size: 14px; flex: 1; min-width: 0; }
+.mini-pct { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.active-row-status { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.active-row .progress-track { margin-top: 6px; }
+
+.ticket-detail { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+.ticket-progress {
+  height: 6px;
+  background: #0c0e15;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.mini-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .25s ease;
+}
+
+.ticket-card.waiting { border-left-color: var(--orange); }
+.status-pill.waiting { background: #3d2a10; color: #fbbf24; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .layout { flex-direction: column; }
+  .side-panel { flex: 1 1 auto; }
+  #scene-container { height: 440px; }
+  .app-header h1 { font-size: 17px; }
+}
+@media (max-width: 520px) {
+  .layout { padding: 12px; }
+  #scene-container { height: 360px; }
+  .ticket-form { flex-basis: 100%; }
+  .agent-doing { max-width: 40%; }
+}

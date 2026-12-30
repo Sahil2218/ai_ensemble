@@ -2,10 +2,10 @@
 
 **Project:** Sahil Shreya Gore's AI Ensembles
 **Repository:** https://github.com/Sahil2218/sahil-shreya-gores-ai-ensembles
-**Version:** 1.1 — 30 December 2026
+**Version:** 1.2 — 30 December 2026
 **Status:** Architecture approved; v1 implementation is the 3D demo UI in this repo.
-v1.1 adds the star-office layout, per-agent workstations and the inter-agent
-messaging bus.
+v1.2 adds the central cinema, the "At my desk, Sir" dispatch, live counters,
+click-to-inspect terminals and the Terminal view / Mission Control mode.
 
 ---
 
@@ -23,9 +23,9 @@ approving at the key gates.
 
 The ensemble works in a **star office**: the five departments sit in five
 compartments arranged as the points of a star (72 degrees apart) around a central
-lounge with a couch and a Netflix TV, where all 15 agents relax when idle. No
-department is "first in line" — every compartment has equal, short radial access to
-the lounge and to the central hub. Each of the 15 agents has **their own workstation**
+**cinema** — a big screen with 3 rows × 5 red seats, where all 15 agents sit and
+watch when idle. No department is "first in line" — every compartment has equal,
+short radial access to the cinema and to the central hub. Each of the 15 agents has **their own workstation**
 inside their department's compartment — own desk, own computer (monitor + keyboard)
 and own terminal — and works standalone on their own machine. Agents talk to each
 other over a **message bus**: direct messages for handoffs, questions and
@@ -62,7 +62,9 @@ Design goals:
 and shared memory board). The five departments sit as the five points of a star
 around the hub, tickets flow around the ring Product → Engineering → QA → Review →
 DevOps, and results land back in Jira and GitHub. Agents message each other over the
-bus and relax in the central lounge when idle.*
+bus and sit in the central cinema when idle. Live counters show how many agents are
+working, watching the film and how many tickets are queued; the Terminal view
+(Mission Control) shows all 15 terminals at once.*
 
 ## 4. Components
 
@@ -202,8 +204,8 @@ Why one workstation per agent:
   in-progress edits live on the agent's own machine; only finished, durable state
   goes to the shared memory board (§4.2).
 
-When an agent has no ticket, they leave their workstation and relax in the central
-lounge (§7) — the workstation stays theirs, waiting for the next ticket.
+When an agent has no ticket, they leave their workstation and take their cinema
+seat (§7.1) — the workstation stays theirs, waiting for the next ticket.
 
 ## 6. Inter-agent messaging bus
 
@@ -299,34 +301,38 @@ both — state on the board, nudge on the bus.
   tickets; the board is the single source of truth for "what is the current state
   of this ticket".
 
-## 7. The star-topology office
+## 7. The star-topology office — now a cinema
 
 The office is a **star**: five department compartments arranged as the five points
-of a star — 72 degrees apart — around a central lounge / common room.
+of a star — 72 degrees apart — around a central cinema.
 
 ```
               Product
                 ★
         DevOps       Engineering
            ★             ★
-              ┌─────────┐
-              │  LOUNGE │
-              │ couch + │
-              │ Netflix │
-              │   TV    │
-              └─────────┘
+           ┌───────────────┐
+           │   🎬 CINEMA   │
+           │  big screen   │
+           │ 3 rows × 5 red│
+           │     seats     │
+           └───────────────┘
            ★             ★
         Review           QA
 ```
 
-### 7.1 The central lounge
+### 7.1 The central cinema
 
-At the centre of the star is the lounge — the common room with the **couch and the
-Netflix TV**. It is where **all 15 agents relax when idle**: between tickets, while
-waiting on a human gate, or while a CI run finishes. The lounge is shared, neutral
-ground — it belongs to no department, so an agent from Product and an agent from
-DevOps end up on the same couch, which is where the cross-department questions
-that never needed a formal message get asked.
+At the centre of the star is the cinema — a big screen at the front showing a
+light animated scene (a sunset sky with drifting clouds and rolling hills, plus an
+"AI ENSEMBLES — now showing" title card), and **3 rows × 5 red seats** facing it:
+exactly one seat for each of the 15 agents. It is where **all 15 agents sit and
+watch when idle**: between tickets, while waiting on a human gate, or while a CI
+run finishes. The cinema is shared, neutral ground — it belongs to no department,
+so an agent from Product and an agent from DevOps end up in neighbouring seats,
+which is where the cross-department questions that never needed a formal message
+get asked. The lighting stays the normal office lighting — the cinema is a seating
+layout, not a darkened theatre.
 
 ### 7.2 The compartment model
 
@@ -337,7 +343,7 @@ Each department lives in its own **compartment** — one point of the star:
 - **One boundary** — a ticket enters a compartment via the bus (a handoff
   message) and leaves the same way. Nothing else crosses the boundary.
 - **Equal, short radial access** — every compartment is the same short distance
-  from the central lounge and from the hub. No department is "first in line";
+  from the central cinema and from the hub. No department is "first in line";
   Product is no closer to the centre than DevOps, and no ticket has to travel
   through one department's space to reach another's.
 
@@ -350,10 +356,41 @@ queues through each room in turn. In the star, the ticket's journey runs
 **around the ring** (or through the central hub on the bus), and every department
 is equidistant from the centre. The layout encodes the design rule: **no
 department is privileged by position** — each one is one hop from the hub, one
-hop from the lounge, and one handoff from its neighbours.
+hop from the cinema, and one handoff from its neighbours.
 
 In the 3D UI in this repo, the office is drawn this way: five compartments at the
-star points, the lounge at the centre, and tickets moving around the ring.
+star points, the cinema at the centre, and tickets moving around the ring.
+
+### 7.4 Dispatch: "At my desk, Sir"
+
+When a ticket starts, the working team is dispatched from the cinema to their
+workstations. The three agents of the stage's department **stand up from their
+cinema seats with a speech bubble saying "At my desk, Sir"**, walk to their own
+workstations — each taking a slightly offset lane, so the team walks side by side
+instead of through each other — and sit down at their own terminals to work. The
+bubble lingers a moment after they sit, then disappears. When the stage finishes,
+the team walks back to their cinema seats and the film resumes. Agents who are
+not on the ticket stay in their seats the whole time, watching.
+
+The dispatch is the visible form of a handoff (§6.3): the Orchestrator assigns
+the ticket, the team lead's bubble is the acknowledgement, and the walk to the
+desk is the team taking ownership of the stage.
+
+### 7.5 Live counters
+
+At the top of the side panel, three counters show the live state of the office,
+driven by the real agent and queue state — never by a timer:
+
+- **N working now** — agents currently on a ticket (walking to a desk or working
+  at one).
+- **N watching the film** — agents idle in their cinema seats.
+- **N drafts for you** — tickets queued and waiting to start.
+
+Working + watching always equals 15 — every agent is either on a ticket or in a
+cinema seat — and the drafts counter is the length of the ticket queue. The
+counters are the at-a-glance answer to "what is the ensemble doing right now",
+and they move the moment a ticket starts, a stage finishes, or a ticket is added
+to the queue.
 
 ## 8. End-to-end workflow
 
@@ -420,6 +457,10 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 
 - **Live board (3D UI)** — where every ticket is, which agent holds it, and what
   each agent is doing right now.
+- **Live counters** — working now / watching the film / drafts for you, driven by
+  real agent and queue state (§7.5).
+- **Click-to-inspect terminals and Terminal view** — every agent's terminal can be
+  opened live, and Mission Control shows all 15 at once (§13).
 - **Run log** — every agent action, tool call and decision, with timestamps,
   stored per ticket on the board. Bus messages are logged here too, for audit.
 - **Metrics** — cycle time per department, QA loop count, human-gate wait time,
@@ -427,7 +468,54 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 - **Alerts** — a ticket stuck in one department longer than its budget, or any
   escalation, notifies the human immediately.
 
-## 13. Data model (v1)
+## 13. Inspecting agents: click-to-inspect terminals and Terminal view
+
+The 3D office is not just a picture of the ensemble — every agent's terminal can
+be opened and watched live, in two ways.
+
+### 13.1 Click an agent to see their terminal
+
+Clicking any agent in the 3D scene — or their row in the agent list — opens that
+agent's **terminal overlay**:
+
+- **Prompt** — the agent's own shell prompt, e.g. `mira@product:~$`.
+- **Current task** — the ticket they are working on (if any) and what they are
+  doing right now.
+- **Live scrolling log** — the agent's own terminal log, appended in real time
+  as they work: commands run, builds, test results, and stage progress. Idle
+  agents show watching lines instead, e.g. "watching the film 🍿 — waiting for
+  the next ticket".
+- **Recent messages** — the agent's latest messages to and from other agents on
+  the bus, with timestamps.
+
+A drag that rotates the camera is not a click — only a press-and-release in almost
+the same spot opens a terminal. Clicking empty space, or pressing Esc, closes the
+overlay.
+
+### 13.2 Terminal view / Mission Control mode
+
+The **"Terminal view"** button switches the UI from the 3D office to a
+node-graph / grid of **all 15 terminal panes** — 5 departments × 3 agents — the
+Mission Control mode:
+
+- Each pane is labelled with the agent's **name and department** and shows that
+  agent's **live scrolling log** (the last few lines).
+- **Lines show coordination**: within each department the three terminals are
+  linked in a chain, and the five department leads are linked across
+  departments, so the graph reads as one connected team rather than 15 isolated
+  screens.
+- **Clicking a pane zooms into that agent's full terminal** — the same overlay
+  as §13.1, with the prompt, current task, full log and recent messages.
+- The **"← Back to 3D office"** button returns to the 3D office view.
+
+Logs are live and tied to the ticket flow: while a stage runs, the working team's
+panes log what each agent is doing at that stage and the messages they send each
+other; when a stage finishes and the team walks back to the cinema, their panes
+go back to watching lines. Mission Control is the fastest way to see the whole
+ensemble at once — which department is working, who is talking to whom, and who
+is waiting for the next ticket.
+
+## 14. Data model (v1)
 
 - **Ticket** — id, jira key, type (Epic/Feature/Story/Task), title, status,
   department, assignee agent, parent key, PR URL, acceptance criteria.
@@ -437,7 +525,7 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 - **Message** — id, from, to, ticket, type (handoff / question / confirmation /
   alert), body, ts, acked.
 
-## 14. Technology choices (v1)
+## 15. Technology choices (v1)
 
 | Layer | Choice | Why |
 |---|---|---|
@@ -450,7 +538,7 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 | Visualisation | Three.js static site on GitHub Pages | Zero backend, runs anywhere |
 | CI | GitHub Actions | Already where the code lives |
 
-## 15. Build steps
+## 16. Build steps
 
 1. **Repo + docs (done in v1)** — this repository, the architecture document,
    and the 3D demo UI on GitHub Pages.
@@ -467,7 +555,7 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
    real ticket feed (WebSocket/SSE).
 10. **Harden** — retries, escalation, metrics, cost tracking, audit log.
 
-## 16. Risks and mitigations
+## 17. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
@@ -478,14 +566,16 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 | Secrets in code or logs | Scanner in Review; secrets never written to the board |
 | A handoff message is lost or delivered twice | Board-first handoff protocol; at-least-once delivery with acks; dedupe by message id |
 
-## 17. What is in this repository
+## 18. What is in this repository
 
 - `index.html`, `style.css`, `app.js` — the 3D anime office UI (Three.js).
 - `docs/AI-Ensembles-Architecture.md` — this document (source).
 - `docs/AI-Ensembles-Architecture.pdf` — this document as PDF.
 - `docs/architecture-diagram.png` / `.svg` — the architecture diagram.
+- `make_diagram.py`, `make_pdf.py` — scripts that draw the diagram and build
+  the PDF from this document.
 - `README.md` — project overview and how to run the UI.
 
 ---
 
-*Built for Sahil — AI Ensembles, v1.1, 30 December 2026.*
+*Built for Sahil — AI Ensembles, v1.2, 30 December 2026.*

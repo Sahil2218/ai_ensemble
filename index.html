@@ -12,11 +12,11 @@
       <div class="logo">AE</div>
       <div>
         <h1>AI Ensembles &mdash; 3D Anime Office</h1>
-        <p class="subtitle">Star office, central lounge &mdash; every agent has their own computer &amp; terminal &mdash; Product &rarr; Engineering &rarr; QA &rarr; Review &rarr; DevOps</p>
+        <p class="subtitle">Star office, central cinema &mdash; every agent has their own computer &amp; terminal &mdash; Product &rarr; Engineering &rarr; QA &rarr; Review &rarr; DevOps</p>
       </div>
     </div>
     <div class="header-right">
-      <span class="pill" id="office-state-pill">🛋️ Idle &mdash; agents relaxing</span>
+      <span class="pill" id="office-state-pill">🎬 Idle &mdash; agents watching the film</span>
     </div>
   </header>
 
@@ -28,15 +28,15 @@
           <strong>WebGL is not available in this browser.</strong><br>
           The 3D office needs WebGL to render. Try a modern browser with hardware acceleration enabled &mdash; the ticket queue on the right still works as a list.
         </div>
-        <div class="scene-hint">🖱️ Drag to rotate &nbsp;•&nbsp; Scroll to zoom</div>
+        <div class="scene-hint">🖱️ Drag to rotate &nbsp;•&nbsp; Scroll to zoom &nbsp;•&nbsp; Click an agent to see their terminal</div>
       </div>
 
       <div class="now-working">
         <div class="now-working-head">
           <span class="now-working-label">Now working on</span>
-          <span class="stage-badge" id="stage-label">Couch time</span>
+          <span class="stage-badge" id="stage-label">Cinema time</span>
         </div>
-        <div class="current-title" id="current-title">No ticket in progress &mdash; agents are watching Netflix.</div>
+        <div class="current-title" id="current-title">No ticket in progress &mdash; agents are watching the film.</div>
         <div class="status-row">
           <span id="current-status" class="status-text">Status: Idle</span>
           <span id="progress-label" class="progress-label">0%</span>
@@ -59,11 +59,35 @@
           <button type="submit" class="btn btn-secondary">+ Add ticket</button>
         </form>
         <button id="btn-reset" class="btn btn-ghost">↺ Reset</button>
+        <button id="btn-terminal-view" class="btn btn-secondary">🖥️ Terminal view</button>
+      </div>
+    </section>
+
+    <!-- Mission Control terminal view (reel 2 style) -->
+    <section id="terminal-view" class="terminal-view" hidden>
+      <div class="terminal-view-head">
+        <div>
+          <h2>🖥️ Mission Control &mdash; all 15 terminals</h2>
+          <p class="panel-hint">Live logs from every agent. Click a pane to zoom into that agent's full terminal.</p>
+        </div>
+        <button id="btn-back-office" class="btn btn-secondary">&larr; Back to 3D office</button>
+      </div>
+      <div class="terminal-graph" id="terminal-graph">
+        <svg id="terminal-lines" class="terminal-lines" aria-hidden="true"></svg>
+        <div class="terminal-grid" id="terminal-grid"></div>
       </div>
     </section>
 
     <!-- Side panel -->
     <aside class="side-panel">
+      <section class="panel-section counters">
+        <div class="counter-row">
+          <div class="counter"><span class="counter-num" id="count-working">0</span><span class="counter-label">working now</span></div>
+          <div class="counter"><span class="counter-num" id="count-watching">15</span><span class="counter-label">watching the film</span></div>
+          <div class="counter"><span class="counter-num" id="count-drafts">4</span><span class="counter-label">drafts for you</span></div>
+        </div>
+      </section>
+
       <section class="panel-section">
         <h2>Ticket queue <span class="count-badge" id="ticket-count">4</span></h2>
         <p class="panel-hint">Click a queued ticket to start it.</p>
@@ -94,6 +118,27 @@
       </section>
     </aside>
   </main>
+
+  <!-- Agent terminal overlay (opened by clicking an agent or a terminal pane) -->
+  <div id="terminal-overlay" class="terminal-overlay" hidden>
+    <div class="terminal-backdrop" id="terminal-backdrop"></div>
+    <div class="terminal-window" role="dialog" aria-label="Agent terminal">
+      <div class="terminal-header">
+        <span class="terminal-dot dot-red"></span><span class="terminal-dot dot-yellow"></span><span class="terminal-dot dot-green"></span>
+        <span class="terminal-title" id="terminal-title">agent — dept</span>
+        <button id="terminal-close" class="terminal-close" aria-label="Close terminal">✕</button>
+      </div>
+      <div class="terminal-meta">
+        <div><span class="terminal-meta-label">prompt</span> <code id="terminal-prompt">agent@dept:~$</code></div>
+        <div><span class="terminal-meta-label">current task</span> <span id="terminal-task">—</span></div>
+      </div>
+      <pre class="terminal-log" id="terminal-log"></pre>
+      <div class="terminal-chat">
+        <div class="terminal-chat-head">Recent messages</div>
+        <ul id="terminal-chat" class="terminal-chat-list"></ul>
+      </div>
+    </div>
+  </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="app.js"></script>

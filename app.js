@@ -1,12 +1,14 @@
 /* AI Ensembles — 3D Anime Office (star layout)
    Plain static site, no build step. Three.js r128 (non-module) from CDN.
    Five department compartments sit on the five points of a star around a
-   central lounge (couch + Netflix TV). Every agent has their OWN workstation
-   — own desk, own computer, own terminal — and agents talk to each other
-   over the message bus: chat feed in the side panel + glowing packets that
-   fly between terminals in the 3D scene. One ticket at a time, each stage
-   worked by the full 3-agent team of that department:
-   Product -> Engineering -> QA -> Review -> DevOps, then back to the couch. */
+   central CINEMA (rows of red seats facing a big screen). Every agent has
+   their OWN workstation — own desk, own computer, own terminal — and agents
+   talk to each other over the message bus: chat feed in the side panel +
+   glowing packets that fly between terminals in the 3D scene. One ticket at
+   a time, each stage worked by the full 3-agent team of that department:
+   Product -> Engineering -> QA -> Review -> DevOps, then back to their
+   cinema seats. Click an agent to open their terminal; Terminal view shows
+   all 15 terminals Mission Control style. */
 (function () {
   'use strict';
 
@@ -30,6 +32,24 @@
   var stageLabel = $('stage-label');
   var officePill = $('office-state-pill');
   var webglError = $('webgl-error');
+  var btnTerminalView = $('btn-terminal-view');
+  var btnBackOffice = $('btn-back-office');
+  var terminalView = $('terminal-view');
+  var terminalGraph = $('terminal-graph');
+  var terminalGrid = $('terminal-grid');
+  var terminalLines = $('terminal-lines');
+  var scenePanel = document.querySelector('.scene-panel');
+  var overlay = $('terminal-overlay');
+  var overlayBackdrop = $('terminal-backdrop');
+  var terminalClose = $('terminal-close');
+  var terminalTitle = $('terminal-title');
+  var terminalPrompt = $('terminal-prompt');
+  var terminalTask = $('terminal-task');
+  var terminalLog = $('terminal-log');
+  var terminalChatList = $('terminal-chat');
+  var countWorking = $('count-working');
+  var countWatching = $('count-watching');
+  var countDrafts = $('count-drafts');
 
   function showWebGLError() {
     webglError.hidden = false;
@@ -213,10 +233,6 @@
   sun.shadow.camera.left = -18; sun.shadow.camera.right = 18;
   sun.shadow.camera.top = 18; sun.shadow.camera.bottom = -18;
   scene.add(sun);
-  // Warm TV glow in front of the screen.
-  var tvLight = new THREE.PointLight(0xff2222, 0.7, 12);
-  tvLight.position.set(0, 2, -3.2);
-  scene.add(tvLight);
 
   /* ---------------- Canvas texture helpers ---------------- */
   function canvasTexture(w, h, draw) {
@@ -280,24 +296,25 @@
     });
   }
 
-  function tvTexture() {
-    return canvasTexture(1024, 512, function (ctx, w, h) {
-      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, w, h);
-      // subtle red glow band
-      var grad = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 420);
-      grad.addColorStop(0, 'rgba(229,9,20,0.35)');
-      grad.addColorStop(1, 'rgba(229,9,20,0)');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#e50914';
-      ctx.font = '900 150px Arial, sans-serif';
+  // Speech bubble shown above an agent when they stand up for a ticket.
+  function bubbleTexture() {
+    return canvasTexture(512, 160, function (ctx, w, h) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      if (ctx.roundRect) { ctx.roundRect(8, 8, w - 16, h - 48, 26); } else { ctx.rect(8, 8, w - 16, h - 48); }
+      ctx.fill();
+      // Bubble tail pointing down at the agent.
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 18, h - 40);
+      ctx.lineTo(w / 2 + 18, h - 40);
+      ctx.lineTo(w / 2, h - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 44px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('NETFLIX', w / 2, h / 2 - 30);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '600 34px Arial, sans-serif';
-      ctx.fillText('AI Ensembles  •  now playing', w / 2, h / 2 + 90);
-      ctx.fillStyle = '#e50914';
-      ctx.fillRect(w / 2 - 180, h / 2 + 130, 360, 8);
+      ctx.fillText('At my desk, Sir', w / 2, h / 2 - 16);
     });
   }
 
@@ -331,13 +348,13 @@
   ring.position.set(0, 0.015, 0);
   scene.add(ring);
 
-  // Warm round rug under the central lounge.
+  // Deep-red round carpet under the cinema seating.
   var rug = new THREE.Mesh(
     new THREE.CircleGeometry(4.4, 48),
-    new THREE.MeshLambertMaterial({ color: 0x3a3348 })
+    new THREE.MeshLambertMaterial({ color: 0x402020 })
   );
   rug.rotation.x = -Math.PI / 2;
-  rug.position.set(0, 0.02, -1.8);
+  rug.position.set(0, 0.02, 1.8);
   rug.receiveShadow = true;
   scene.add(rug);
 
@@ -356,19 +373,78 @@
     return m;
   }
 
-  /* ---------------- Central lounge: TV + couch + cushions ---------------- */
-  var tv = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.5, 3.25),
-    new THREE.MeshBasicMaterial({ map: tvTexture() })
-  );
-  tv.position.set(0, 2.0, -4.2);
-  scene.add(tv);
-  // TV frame + console stand
-  addBox(6.9, 3.65, 0.12, 0x0a0a0f, 0, 2.0, -4.28);
-  tv.position.z = -4.2; // frame sits behind the screen plane
-  addBox(2.4, 0.35, 0.7, 0x14141c, 0, 0.18, -4.05); // console stand
+  /* ---------------- Cinema: big screen + rows of red seats ---------------- */
+  // The big screen shows a simple animated scene (sunset sky, drifting
+  // clouds, rolling hills) — redrawn a few times a second, kept light.
+  var cinemaScreen = (function () {
+    var c = document.createElement('canvas');
+    c.width = 1024; c.height = 512;
+    var tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 4;
+    return { canvas: c, ctx: c.getContext('2d'), tex: tex };
+  })();
 
-  // Wall title above the TV.
+  function drawScreenScene(t) {
+    var ctx = cinemaScreen.ctx, w = 1024, h = 512;
+    // Sunset sky.
+    var grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#1b2a52');
+    grad.addColorStop(0.6, '#e8734a');
+    grad.addColorStop(1, '#f7c873');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    // Sun drifting across the sky.
+    var sx = 512 + Math.sin(t * 0.12) * 260;
+    var sy = 190 + Math.cos(t * 0.09) * 40;
+    var sg = ctx.createRadialGradient(sx, sy, 10, sx, sy, 130);
+    sg.addColorStop(0, 'rgba(255, 240, 180, 1)');
+    sg.addColorStop(1, 'rgba(255, 240, 180, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath(); ctx.arc(sx, sy, 130, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath(); ctx.arc(sx, sy, 52, 0, Math.PI * 2); ctx.fill();
+    // Drifting clouds.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    for (var i = 0; i < 3; i++) {
+      var cx = ((t * 22 * (i + 1) + i * 380) % 1150) - 80;
+      var cy = 80 + i * 55;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 70, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 45, cy + 8, 50, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Rolling hills.
+    ctx.fillStyle = '#2c4a3a';
+    ctx.beginPath(); ctx.moveTo(0, 420);
+    for (var x = 0; x <= w; x += 64) ctx.lineTo(x, 420 - Math.sin(x * 0.008 + 1) * 40);
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    ctx.fillStyle = '#1d3327';
+    ctx.beginPath(); ctx.moveTo(0, 470);
+    for (var x2 = 0; x2 <= w; x2 += 64) ctx.lineTo(x2, 470 - Math.sin(x2 * 0.01 + 3) * 26);
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    // Title card.
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 64px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('AI ENSEMBLES', w / 2, 300);
+    ctx.font = '600 30px Arial, sans-serif';
+    ctx.fillText('now showing  •  a film about teamwork', w / 2, 350);
+    cinemaScreen.tex.needsUpdate = true;
+  }
+  drawScreenScene(0);
+
+  var screenMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.2, 3.6),
+    new THREE.MeshBasicMaterial({ map: cinemaScreen.tex })
+  );
+  screenMesh.position.set(0, 2.1, -4.2);
+  scene.add(screenMesh);
+  // Screen frame + low stage in front of it.
+  addBox(7.6, 4.0, 0.12, 0x0a0a0f, 0, 2.1, -4.28);
+  screenMesh.position.z = -4.2; // frame sits behind the screen plane
+  addBox(8.2, 0.25, 1.2, 0x14141c, 0, 0.12, -3.9); // stage
+
+  // Wall title above the screen.
   var titlePlane = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 1.1),
     new THREE.MeshBasicMaterial({ map: wallTitleTexture(), transparent: true })
@@ -376,45 +452,37 @@
   titlePlane.position.set(0, 4.35, -4.3);
   scene.add(titlePlane);
 
-  // Coffee table between couch and TV + popcorn bowls.
-  addBox(3.2, 0.14, 1.3, 0x4a3524, 0, 0.5, -3.0, { cast: true });
-  addBox(0.12, 0.5, 0.12, 0x2c2118, -1.4, 0.25, -3.0);
-  addBox(0.12, 0.5, 0.12, 0x2c2118, 1.4, 0.25, -3.0);
-  var popcorn = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.25, 12), new THREE.MeshLambertMaterial({ color: 0xe8b13c }));
-  popcorn.position.set(-0.8, 0.7, -3.0); scene.add(popcorn);
-  var popcorn2 = popcorn.clone();
-  popcorn2.position.set(0.9, 0.7, -3.0); scene.add(popcorn2);
-
-  // Wide couch (seats 8), facing the TV (-z). The other 7 agents sit on
-  // floor cushions in front of it — 15 seats in all, all facing Netflix.
-  var couch = new THREE.Group();
-  function couchBox(w, h, d, color, x, y, z) {
-    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color }));
-    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-    couch.add(m); return m;
-  }
-  couchBox(14.4, 0.9, 2.4, 0x5b3a8c, 0, 0.45, 0);       // base
-  couchBox(14.4, 1.0, 0.5, 0x6b449e, 0, 1.15, 1.0);     // backrest (behind sitters, +z side)
-  couchBox(0.5, 0.7, 2.4, 0x6b449e, -7.2, 1.15, 0);     // armrests
-  couchBox(0.5, 0.7, 2.4, 0x6b449e, 7.2, 1.15, 0);
-  for (var ci = 0; ci < 8; ci++) {                        // seat cushions
-    couchBox(1.6, 0.22, 2.0, 0x7a52b0, -6.3 + ci * 1.8, 0.98, -0.05);
-  }
-  couch.position.set(0, 0, 0.2);
-  scene.add(couch);
-
-  // Floor cushions in front of the couch (second row of sitters).
-  var cushionSpots = [];
-  var cushionColors = [0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0xef4444, 0x3b82f6, 0x22c55e];
-  [-5.4, -3.6, -1.8, 0, 1.8, 3.6, 5.4].forEach(function (x, i) {
-    var c = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.62, 0.7, 0.32, 16),
-      new THREE.MeshLambertMaterial({ color: cushionColors[i] })
-    );
-    c.position.set(x, 0.16, -1.8);
-    c.castShadow = true; c.receiveShadow = true;
-    scene.add(c);
-    cushionSpots.push(new THREE.Vector3(x, -0.1, -1.8));
+  // Cinema seating: 3 rows x 5 red seats, all facing the screen (-z).
+  // 15 seats in all — one for each agent.
+  var seatSpots = [];
+  [0.6, 2.0, 3.4].forEach(function (rz) {
+    [-3.6, -1.8, 0, 1.8, 3.6].forEach(function (rx) {
+      var seat = new THREE.Group();
+      var base = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.5, 1.1),
+        new THREE.MeshLambertMaterial({ color: 0x991b1b })
+      );
+      base.position.set(0, 0.25, 0);
+      base.castShadow = true; base.receiveShadow = true;
+      seat.add(base);
+      var cushion = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.16, 1.0),
+        new THREE.MeshLambertMaterial({ color: 0xb91c1c })
+      );
+      cushion.position.set(0, 0.56, 0);
+      cushion.castShadow = true;
+      seat.add(cushion);
+      var backrest = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 1.1, 0.28),
+        new THREE.MeshLambertMaterial({ color: 0x7f1d1d })
+      );
+      backrest.position.set(0, 1.0, 0.55);
+      backrest.castShadow = true;
+      seat.add(backrest);
+      seat.position.set(rx, 0, rz);
+      scene.add(seat);
+      seatSpots.push(new THREE.Vector3(rx, 0.62, rz - 0.1));
+    });
   });
 
   /* ---------------- Department compartments (star points) ---------------- */
@@ -594,6 +662,17 @@
     var eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.11, 1.52, 0.27);
     group.add(eyeL); group.add(eyeR);
 
+    // Speech bubble sprite ("At my desk, Sir") — hidden until the agent
+    // stands up for a ticket.
+    var bubble = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: bubbleTexture(),
+      transparent: true, depthWrite: false
+    }));
+    bubble.scale.set(2.4, 0.72, 1);
+    bubble.position.set(0, 2.55, 0);
+    bubble.visible = false;
+    group.add(bubble);
+
     // Floating name tag sprite
     var sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: nameTagTexture(def.name, def.dept, cfg.css),
@@ -610,34 +689,40 @@
     var agent = {
       name: def.name, dept: def.dept, color: cfg.css,
       group: group, body: body, armL: armL, armR: armR,
-      legL: legL, legR: legR,
+      legL: legL, legR: legR, bubble: bubble,
       homePos: homePos.clone(), homeRotY: homeRotY,
       homeY: homePos.y,
       state: 'idle',           // idle | walking | working
-      doing: 'Watching Netflix 🍿',
+      doing: 'Watching the film 🎬',
+      onTicket: false,         // true while this agent is on a ticket
+      log: [],                 // live terminal log lines
+      messages: [],            // recent messages sent to / received from other agents
+      paneLog: null,           // Mission Control pane log element (if built)
+      paneEl: null,            // Mission Control pane element (if built)
       move: null,              // { pts, i, onDone }
       phase: Math.random() * Math.PI * 2,
       seatY: 0.1,              // y while seated at a desk
       terminalPos: null        // world pos of this agent's own terminal
     };
+    group.userData.agent = agent;
     agents.push(agent);
     agentsByDept[def.dept].push(agent);
     agentsByName[def.name] = agent;
     return agent;
   }
 
-  // Couch row (8) + cushion row (7), all facing the TV in the central lounge.
+  // Cinema seats (3 rows x 5), all facing the big screen.
   AGENT_DEFS.forEach(function (def, i) {
-    if (i < 8) {
-      makeAgent(def, new THREE.Vector3(-6.3 + i * 1.8, 0.45, 0.15), Math.PI);
-    } else {
-      makeAgent(def, cushionSpots[i - 8].clone(), Math.PI);
-    }
+    makeAgent(def, seatSpots[i].clone(), Math.PI);
   });
   // Each agent's own terminal position (for message packets).
   agents.forEach(function (a) {
     var idx = agentsByDept[a.dept].indexOf(a);
     a.terminalPos = zones[a.dept].terminalWorlds[idx].clone();
+  });
+  // Seed each terminal with an idle line.
+  agents.forEach(function (a) {
+    addLog(a, 'settled into cinema seat — watching the film 🍿');
   });
 
   function lerpAngle(a, b, t) {
@@ -660,9 +745,12 @@
 
   function agentWalkTo(agent, target, onDone) {
     agent.state = 'walking';
+    agent.onTicket = true;
     agent.doing = 'Walking to ' + agent.dept + ' desk 🚶';
     agent.legL.visible = true; agent.legR.visible = true;
     agent.group.position.y = 0;
+    agent.bubble.visible = true; // "At my desk, Sir"
+    addLog(agent, 'standing up — "At my desk, Sir" — heading to ' + agent.dept + ' desk');
     agent.move = {
       pts: [laneVia(agent.group.position, target, agent), target.clone()],
       i: 0,
@@ -674,9 +762,11 @@
 
   function agentWalkHome(agent, onDone) {
     agent.state = 'walking';
-    agent.doing = 'Heading back to the couch 🛋️';
+    agent.onTicket = false;
+    agent.doing = 'Heading back to my seat 🎬';
     agent.legL.visible = true; agent.legR.visible = true;
     agent.group.position.y = 0;
+    addLog(agent, 'stage done — heading back to my cinema seat 🎬');
     agent.move = {
       pts: [laneVia(agent.group.position, agent.homePos, agent), agent.homePos.clone()],
       i: 0,
@@ -687,7 +777,7 @@
         agent.group.rotation.y = agent.homeRotY;
         agent.legL.visible = false; agent.legR.visible = false;
         agent.state = 'idle';
-        agent.doing = 'Watching Netflix 🍿';
+        agent.doing = 'Watching the film 🎬';
         renderAgents();
         if (onDone) onDone();
       }
@@ -702,6 +792,11 @@
     agent.legL.visible = false; agent.legR.visible = false;
     agent.armL.rotation.x = -1.1;
     agent.armR.rotation.x = -1.1;
+    addLog(agent, 'at my desk — terminal open, getting to work');
+    // The speech bubble lingers a moment, then goes away.
+    setTimeout(function () {
+      if (agent.state === 'working') agent.bubble.visible = false;
+    }, 1600);
     renderAgents();
   }
 
@@ -761,6 +856,15 @@
     var toAgent = agentsByName[toName] || null;
     if (fromAgent && toAgent) spawnPacket(fromAgent, toAgent);
 
+    // Keep the message on both agents' own terminals.
+    var msg = { from: fromName, to: toName, text: text, time: chatTime() };
+    [fromAgent, toAgent].forEach(function (a) {
+      if (!a) return;
+      a.messages.push(msg);
+      if (a.messages.length > 8) a.messages.shift();
+    });
+    if (fromAgent) addLog(fromAgent, '→ ' + toName + ': ' + text);
+
     var empty = document.getElementById('chat-empty');
     if (empty) empty.remove();
 
@@ -789,6 +893,92 @@
         sendChat(line.from, line.to, line.text.split('{ticket}').join(ticket.id));
       }, WORK_MS * (0.25 + 0.25 * k)));
     });
+  }
+
+  /* ---------------- Per-agent terminal logs + live counters ---------------- */
+  // What each agent is doing at each stage of the ticket flow, for their
+  // own terminal log. {ticket} is replaced with the current ticket id.
+  var WORK_LINES = {
+    Product: [
+      'reading ticket {ticket} — drafting the spec',
+      'breaking {ticket} into stories with acceptance criteria',
+      'writing acceptance criteria — edge cases noted',
+      'spec ready — handing over to Engineering'
+    ],
+    Engineering: [
+      'git checkout -b ensemble/{ticket}',
+      'implementing — writing unit tests alongside',
+      'running unit tests… coverage at 87%',
+      'PR draft open — waiting for CI to go green'
+    ],
+    QA: [
+      'running acceptance tests for {ticket}',
+      'checking edge cases on the staging build',
+      'browser checks passed on staging',
+      'every acceptance criterion is green ✅'
+    ],
+    Review: [
+      'reviewing the PR — lint is clean',
+      'security scan — no vulnerable dependencies',
+      'two naming nits — fixed in the PR',
+      'approved ✅ — good to merge'
+    ],
+    DevOps: [
+      'staging is healthy — promoting to production',
+      'deploying {ticket}…',
+      'watching monitors — zero errors so far',
+      'release is live 🚀 — notifying the team'
+    ]
+  };
+  var IDLE_LINES = [
+    'watching the film 🍿 — waiting for the next ticket',
+    'idle — terminal on standby',
+    'enjoying the film — popcorn break 🍿',
+    'watching the film — ready when called',
+    'idle — checking the queue, nothing yet'
+  ];
+
+  // Append a line to one agent's terminal log (and refresh any open view).
+  function addLog(agent, text) {
+    if (!agent) return;
+    agent.log.push('[' + chatTime() + '] ' + text);
+    if (agent.log.length > 40) agent.log.shift();
+    updateTerminalPane(agent);
+    if (openTerminalAgent === agent) renderTerminalOverlay(agent);
+  }
+
+  // Log what the working team is doing while a stage runs.
+  function scheduleStageLogs(stage, ticket, team) {
+    var lines = WORK_LINES[stage.dept] || [];
+    lines.forEach(function (line, k) {
+      chatTimers.push(setTimeout(function () {
+        var agent = team[k % team.length];
+        addLog(agent, line.split('{ticket}').join(ticket.id));
+      }, WORK_MS * (0.15 + 0.25 * k)));
+    });
+  }
+
+  // Idle agents show idle / watching lines every few seconds.
+  setInterval(function () {
+    if (busy) return;
+    var idle = agents.filter(function (a) { return a.state === 'idle'; });
+    if (!idle.length) return;
+    var a = idle[Math.floor(Math.random() * idle.length)];
+    addLog(a, IDLE_LINES[Math.floor(Math.random() * IDLE_LINES.length)]);
+  }, 6000);
+
+  // Live counters: working = agents on a ticket, watching = idle agents in
+  // cinema seats, drafts = queued tickets waiting to start.
+  function updateCounters() {
+    var working = 0, watching = 0, drafts = 0;
+    agents.forEach(function (a) {
+      if (a.onTicket) working += 1;
+      else if (a.state === 'idle') watching += 1;
+    });
+    queue.forEach(function (t) { if (t.status === 'Queued') drafts += 1; });
+    countWorking.textContent = String(working);
+    countWatching.textContent = String(watching);
+    countDrafts.textContent = String(drafts);
   }
 
   /* ---------------- Ticket flow (one ticket at a time, 3-agent teams) ---------------- */
@@ -844,6 +1034,7 @@
           workPhase = true;
           workStart = performance.now();
           scheduleStageChat(stage, ticket);
+          scheduleStageLogs(stage, ticket, team);
         }
       });
     });
@@ -857,11 +1048,11 @@
     workPhase = false;
     setBusy(false);
     setProgress(0);
-    stageLabel.textContent = 'Couch time';
+    stageLabel.textContent = 'Cinema time';
     stageLabel.classList.remove('active');
-    currentTitle.textContent = 'No ticket in progress — agents are watching Netflix.';
+    currentTitle.textContent = 'No ticket in progress — agents are watching the film.';
     currentStatus.textContent = 'Status: Idle';
-    officePill.textContent = '🛋️ Idle — agents relaxing';
+    officePill.textContent = '🎬 Idle — agents watching the film';
     renderQueue();
   }
 
@@ -899,18 +1090,26 @@
     workPhase = false;
     setBusy(false);
     setProgress(0);
-    stageLabel.textContent = 'Couch time';
+    stageLabel.textContent = 'Cinema time';
     stageLabel.classList.remove('active');
-    currentTitle.textContent = 'No ticket in progress — agents are watching Netflix.';
+    currentTitle.textContent = 'No ticket in progress — agents are watching the film.';
     currentStatus.textContent = 'Status: Idle';
-    officePill.textContent = '🛋️ Idle — agents relaxing';
+    officePill.textContent = '🎬 Idle — agents watching the film';
     queue = DEMO_TICKETS.map(function (t) { return Object.assign({}, t); });
     customCount = 0;
     resetChat();
+    closeTerminal();
+    terminalView.hidden = true;
+    scenePanel.hidden = false;
     agents.forEach(function (a) {
       a.move = null;
       a.state = 'idle';
-      a.doing = 'Watching Netflix 🍿';
+      a.onTicket = false;
+      a.bubble.visible = false;
+      a.doing = 'Watching the film 🎬';
+      a.log = [];
+      a.messages = [];
+      addLog(a, 'settled into cinema seat — watching the film 🍿');
       a.group.position.copy(a.homePos);
       a.group.position.y = a.homeY;
       a.group.rotation.y = a.homeRotY;
@@ -953,6 +1152,7 @@
       queueList.appendChild(empty);
     }
     ticketCount.textContent = String(queued);
+    updateCounters();
   }
 
   function renderAgents() {
@@ -960,6 +1160,9 @@
     agents.forEach(function (a) {
       var li = document.createElement('li');
       li.className = 'agent-row';
+      li.title = 'Click to see ' + a.name + '’s terminal';
+      li.style.cursor = 'pointer';
+      li.addEventListener('click', function () { openTerminal(a); });
       li.innerHTML =
         '<span class="agent-avatar" style="background:' + a.color + '">' + a.name.charAt(0) + '</span>' +
         '<span class="agent-info"><span class="agent-name"></span><br><span class="agent-dept"></span></span>' +
@@ -969,22 +1172,188 @@
       li.querySelector('.agent-doing').textContent = a.doing;
       agentList.appendChild(li);
     });
+    updateCounters();
   }
+
+  /* ---------------- Agent terminal overlay (click an agent) ---------------- */
+  var openTerminalAgent = null;
+
+  function renderTerminalOverlay(agent) {
+    terminalTitle.textContent = agent.name + ' — ' + agent.dept;
+    terminalPrompt.textContent = agent.name.toLowerCase() + '@' + agent.dept.toLowerCase() + ':~$';
+    terminalTask.textContent =
+      (currentTicket && agent.onTicket ? currentTicket.id + ' — ' + currentTicket.title + ' · ' : '') +
+      agent.doing;
+    terminalLog.textContent = agent.log.length ? agent.log.join('\n') : 'No log lines yet.';
+    terminalLog.scrollTop = terminalLog.scrollHeight;
+    terminalChatList.innerHTML = '';
+    if (!agent.messages.length) {
+      var empty = document.createElement('li');
+      empty.className = 'terminal-chat-empty';
+      empty.textContent = 'No messages yet — start a ticket and watch the agents talk.';
+      terminalChatList.appendChild(empty);
+    } else {
+      agent.messages.slice().reverse().forEach(function (m) {
+        var li = document.createElement('li');
+        var head = document.createElement('strong');
+        head.textContent = m.from + ' → ' + m.to;
+        var body = document.createElement('span');
+        body.textContent = ' ' + m.text;
+        var time = document.createElement('span');
+        time.className = 'tc-time';
+        time.textContent = m.time;
+        li.appendChild(head);
+        li.appendChild(body);
+        li.appendChild(time);
+        terminalChatList.appendChild(li);
+      });
+    }
+  }
+
+  function openTerminal(agent) {
+    openTerminalAgent = agent;
+    renderTerminalOverlay(agent);
+    overlay.hidden = false;
+  }
+
+  function closeTerminal() {
+    openTerminalAgent = null;
+    overlay.hidden = true;
+  }
+
+  terminalClose.addEventListener('click', closeTerminal);
+  overlayBackdrop.addEventListener('click', closeTerminal);
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !overlay.hidden) closeTerminal();
+  });
+
+  // Click an agent in the 3D scene to open their terminal. A drag (camera
+  // rotate) is not a click: only a press-and-release in almost the same spot
+  // counts. Clicking empty space closes an open terminal.
+  var raycaster = new THREE.Raycaster();
+  var mouseDownPos = null;
+  renderer.domElement.addEventListener('mousedown', function (e) {
+    mouseDownPos = [e.clientX, e.clientY];
+  });
+  renderer.domElement.addEventListener('mouseup', function (e) {
+    if (!mouseDownPos) return;
+    var dx = e.clientX - mouseDownPos[0], dy = e.clientY - mouseDownPos[1];
+    mouseDownPos = null;
+    if (dx * dx + dy * dy > 25) return; // it was a drag, not a click
+    var rect = renderer.domElement.getBoundingClientRect();
+    var mouse = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    raycaster.setFromCamera(mouse, camera);
+    var hits = raycaster.intersectObjects(agents.map(function (a) { return a.group; }), true);
+    if (hits.length) {
+      var obj = hits[0].object, agent = null;
+      while (obj) {
+        if (obj.userData && obj.userData.agent) { agent = obj.userData.agent; break; }
+        obj = obj.parent;
+      }
+      if (agent) { openTerminal(agent); return; }
+    }
+    if (!overlay.hidden) closeTerminal();
+  });
+
+  /* ---------------- Mission Control terminal view (reel 2 style) ---------------- */
+  function updateTerminalPane(agent) {
+    if (!agent.paneLog) return;
+    agent.paneLog.textContent = agent.log.length ? agent.log.slice(-6).join('\n') : '— idle —';
+    agent.paneLog.scrollTop = agent.paneLog.scrollHeight;
+  }
+
+  function updateAllPanes() {
+    agents.forEach(updateTerminalPane);
+  }
+
+  function buildTerminalView() {
+    terminalGrid.innerHTML = '';
+    agents.forEach(function (a) {
+      var pane = document.createElement('div');
+      pane.className = 'terminal-pane';
+      pane.innerHTML =
+        '<div class="terminal-pane-head"><span class="terminal-pane-dot" style="background:' + a.color + '"></span>' +
+        '<span class="terminal-pane-name"></span><span class="terminal-pane-role"></span></div>' +
+        '<pre class="terminal-pane-log"></pre>';
+      pane.querySelector('.terminal-pane-name').textContent = a.name;
+      pane.querySelector('.terminal-pane-role').textContent = a.dept;
+      pane.addEventListener('click', function () { openTerminal(a); });
+      terminalGrid.appendChild(pane);
+      a.paneLog = pane.querySelector('.terminal-pane-log');
+      a.paneEl = pane;
+    });
+    updateAllPanes();
+    requestAnimationFrame(drawTerminalLines);
+  }
+
+  // Lines showing coordination: within each department the three terminals
+  // are linked in a chain, and the five department leads are linked across.
+  function drawTerminalLines() {
+    if (terminalView.hidden) return;
+    var gr = terminalGraph.getBoundingClientRect();
+    terminalLines.setAttribute('width', gr.width);
+    terminalLines.setAttribute('height', gr.height);
+    var html = '';
+    function center(el) {
+      var r = el.getBoundingClientRect();
+      return { x: r.left - gr.left + r.width / 2, y: r.top - gr.top + r.height / 2 };
+    }
+    function line(a, b, color) {
+      html += '<line x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) +
+        '" x2="' + b.x.toFixed(1) + '" y2="' + b.y.toFixed(1) +
+        '" stroke="' + color + '" stroke-width="1.5" opacity="0.55"/>';
+    }
+    DEPT_ORDER.forEach(function (dept) {
+      var team = agentsByDept[dept];
+      line(center(team[0].paneEl), center(team[1].paneEl), team[0].color);
+      line(center(team[1].paneEl), center(team[2].paneEl), team[0].color);
+    });
+    for (var i = 0; i < DEPT_ORDER.length - 1; i++) {
+      line(
+        center(agentsByDept[DEPT_ORDER[i]][0].paneEl),
+        center(agentsByDept[DEPT_ORDER[i + 1]][0].paneEl),
+        '#6c8cff'
+      );
+    }
+    terminalLines.innerHTML = html;
+  }
+
+  btnTerminalView.addEventListener('click', function () {
+    buildTerminalView();
+    terminalView.hidden = false;
+    scenePanel.hidden = true;
+    closeTerminal();
+    drawTerminalLines();
+  });
+
+  btnBackOffice.addEventListener('click', function () {
+    terminalView.hidden = true;
+    scenePanel.hidden = false;
+  });
+
+  window.addEventListener('resize', drawTerminalLines);
 
   /* ---------------- Animation loop ---------------- */
   var clock = new THREE.Clock();
+  var lastScreenDraw = 0;
 
   function animate() {
     requestAnimationFrame(animate);
     var dt = Math.min(clock.getDelta(), 0.05);
     var t = clock.elapsedTime;
 
-    // TV glow flicker.
-    tvLight.intensity = 0.6 + Math.sin(t * 2.3) * 0.15 + Math.sin(t * 5.1) * 0.08;
+    // Redraw the cinema screen scene a few times a second (kept light).
+    if (t - lastScreenDraw > 0.15) {
+      lastScreenDraw = t;
+      drawScreenScene(t);
+    }
 
     agents.forEach(function (a) {
       if (a.state === 'idle') {
-        // Gentle couch bob while watching TV.
+        // Gentle seat bob while watching the film.
         a.group.position.y = a.homeY + Math.sin(t * 1.6 + a.phase) * 0.03;
         a.armL.rotation.x = 0;
         a.armR.rotation.x = 0;

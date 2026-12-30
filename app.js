@@ -1,7 +1,11 @@
-/* AI Ensembles — 3D Anime Office
+/* AI Ensembles — 3D Anime Office (star layout)
    Plain static site, no build step. Three.js r128 (non-module) from CDN.
-   15 agents idle on the couch watching Netflix; one ticket at a time,
-   each stage worked by the full 3-agent team of that department:
+   Five department compartments sit on the five points of a star around a
+   central lounge (couch + Netflix TV). Every agent has their OWN workstation
+   — own desk, own computer, own terminal — and agents talk to each other
+   over the message bus: chat feed in the side panel + glowing packets that
+   fly between terminals in the 3D scene. One ticket at a time, each stage
+   worked by the full 3-agent team of that department:
    Product -> Engineering -> QA -> Review -> DevOps, then back to the couch. */
 (function () {
   'use strict';
@@ -16,6 +20,8 @@
   var typeSelect = $('ticket-type');
   var queueList = $('queue-list');
   var agentList = $('agent-list');
+  var chatList = $('chat-list');
+  var chatCount = $('chat-count');
   var ticketCount = $('ticket-count');
   var currentTitle = $('current-title');
   var currentStatus = $('current-status');
@@ -33,14 +39,19 @@
   if (typeof THREE === 'undefined') { showWebGLError(); return; }
 
   /* ---------------- Data ---------------- */
+  // Star layout: five compartments on a circle (72 degrees apart), radius 10.5.
+  // Each compartment faces the central lounge; rotY is computed from its position.
+  var STAR_R = 10.5;
   var DEPTS = {
-    Product:     { color: 0x3b82f6, css: '#3b82f6', pos: [-9, -1],  rotY:  Math.PI / 2 },
-    Engineering: { color: 0x22c55e, css: '#22c55e', pos: [ 9, -1],  rotY: -Math.PI / 2 },
-    QA:          { color: 0xf97316, css: '#f97316', pos: [-9, 5.5], rotY:  Math.PI / 2 },
-    Review:      { color: 0xa855f7, css: '#a855f7', pos: [ 9, 5.5], rotY: -Math.PI / 2 },
-    DevOps:      { color: 0xef4444, css: '#ef4444', pos: [ 0, 7],   rotY:  Math.PI }
+    Product:     { color: 0x3b82f6, css: '#3b82f6', pos: [0, -STAR_R] },
+    Engineering: { color: 0x22c55e, css: '#22c55e', pos: [9.98, -3.24] },
+    QA:          { color: 0xf97316, css: '#f97316', pos: [6.17, 8.5] },
+    Review:      { color: 0xa855f7, css: '#a855f7', pos: [-6.17, 8.5] },
+    DevOps:      { color: 0xef4444, css: '#ef4444', pos: [-9.98, -3.24] }
   };
   var DEPT_ORDER = ['Product', 'Engineering', 'QA', 'Review', 'DevOps'];
+  // Local x of the three workstations inside a compartment.
+  var WS_X = [-1.9, 0, 1.9];
 
   // 3 agents per department — 15 in total. One ticket, one 3-agent team per stage.
   var AGENT_DEFS = [
@@ -68,7 +79,45 @@
     { dept: 'Review',      status: 'In Review' },
     { dept: 'DevOps',      status: 'Deploying' }
   ];
-  var WORK_MS = 4200; // time the 3-agent team spends "working" at a desk
+  var WORK_MS = 4200; // time the 3-agent team spends "working" at their terminals
+
+  // Scripted inter-terminal messages, sent while a stage is being worked.
+  // {ticket} is replaced with the current ticket id.
+  var CHAT_LINES = {
+    Product: [
+      { from: 'Mira',  to: 'Kenji', text: 'Spec is ready — {ticket} is broken into stories with acceptance criteria 📋' },
+      { from: 'Yuna',  to: 'Kenji', text: '3 stories, 8 points. Edge cases are noted in the criteria.' },
+      { from: 'Theo',  to: 'Mira',  text: 'Scope check passed — no creep. Handing over to Engineering.' }
+    ],
+    Engineering: [
+      { from: 'Kenji', to: 'Mira',  text: 'Branch ensemble/{ticket} is up — starting implementation.' },
+      { from: 'Zara',  to: 'Aiko',  text: 'PR draft open — I’ll ping you once CI is green.' },
+      { from: 'Arjun', to: 'Kenji', text: 'Unit tests written alongside — coverage at 87% so far.' }
+    ],
+    QA: [
+      { from: 'Aiko',  to: 'Ren',   text: 'Every acceptance criterion is green ✅ — ready for review.' },
+      { from: 'Priya', to: 'Arjun', text: 'One edge case found — filed as a bug task, can you take a look?' },
+      { from: 'Leo',   to: 'Aiko',  text: 'Browser checks passed on the staging build.' }
+    ],
+    Review: [
+      { from: 'Ren',   to: 'Sora',  text: 'Approved — lint clean, no secrets. Good to merge on your go-ahead.' },
+      { from: 'Meera', to: 'Kenji', text: 'Two naming nits — fixed in the PR, no re-review needed.' },
+      { from: 'Anaya', to: 'Ren',   text: 'Security scan is clean — no vulnerable dependencies.' }
+    ],
+    DevOps: [
+      { from: 'Sora',  to: 'Kabir', text: 'Staging is healthy — promoting to production.' },
+      { from: 'Kabir', to: 'Mira',  text: '{ticket} is live 🚀 — release notes linked in Jira.' },
+      { from: 'Nina',  to: 'Sora',  text: 'Monitors are green — zero errors in the first 5 minutes.' }
+    ]
+  };
+  // Handoff sent when a stage finishes: current team lead -> next team lead.
+  var HANDOFFS = {
+    Product:     'Stories are ready — {ticket} is yours now.',
+    Engineering: 'PR is open — over to QA.',
+    QA:          'Tests pass — ready for your review.',
+    Review:      'Approved — ship it.',
+    DevOps:      '{ticket} is live in production 🎉'
+  };
 
   var DEMO_TICKETS = [
     { id: 'AE-101', title: 'AI Ensembles Platform',      type: 'Epic',    status: 'Queued' },
@@ -85,6 +134,9 @@
   var workPhase = false;
   var workStart = 0;
   var stageAgents = []; // the 3-agent team working the current stage
+  var chatTimers = [];
+  var chatTotal = 0;
+  var packets = []; // glowing message packets flying between terminals
 
   /* ---------------- Three.js setup ---------------- */
   var renderer;
@@ -102,12 +154,12 @@
 
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(0x11131c);
-  scene.fog = new THREE.Fog(0x11131c, 30, 55);
+  scene.fog = new THREE.Fog(0x11131c, 36, 70);
 
   var camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 200);
 
   // Simple custom orbit: drag to rotate, wheel to zoom (no OrbitControls in r128 non-module).
-  var orbit = { theta: 0.55, phi: 1.02, radius: 19, target: new THREE.Vector3(0, 1, 0) };
+  var orbit = { theta: 0.55, phi: 1.02, radius: 21, target: new THREE.Vector3(0, 1, 0) };
   function applyCamera() {
     var sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
     camera.position.set(
@@ -131,7 +183,7 @@
   });
   renderer.domElement.addEventListener('wheel', function (e) {
     e.preventDefault();
-    orbit.radius = Math.max(9, Math.min(30, orbit.radius * (1 + e.deltaY * 0.001)));
+    orbit.radius = Math.max(10, Math.min(34, orbit.radius * (1 + e.deltaY * 0.001)));
     applyCamera();
   }, { passive: false });
   // Touch: one-finger drag rotates.
@@ -158,12 +210,12 @@
   sun.position.set(8, 14, 10);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
-  sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
+  sun.shadow.camera.left = -18; sun.shadow.camera.right = 18;
+  sun.shadow.camera.top = 18; sun.shadow.camera.bottom = -18;
   scene.add(sun);
   // Warm TV glow in front of the screen.
   var tvLight = new THREE.PointLight(0xff2222, 0.7, 12);
-  tvLight.position.set(0, 2, -8);
+  tvLight.position.set(0, 2, -3.2);
   scene.add(tvLight);
 
   /* ---------------- Canvas texture helpers ---------------- */
@@ -206,6 +258,28 @@
     });
   }
 
+  // Each agent's own terminal screen: dark terminal with their prompt.
+  function terminalTexture(agentName) {
+    var user = agentName.toLowerCase();
+    return canvasTexture(256, 176, function (ctx, w, h) {
+      ctx.fillStyle = '#0b120b'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#1d2b1d'; ctx.fillRect(0, 0, w, 26);
+      ctx.fillStyle = '#7ee2a8';
+      ctx.font = 'bold 15px monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('● ' + user + ' — zsh', 10, 14);
+      ctx.fillStyle = '#4ade80';
+      ctx.font = '13px monospace';
+      ctx.fillText(user + '@ensembles:~$ ./run.sh', 10, 48);
+      ctx.fillText('✓ build ok · 42 tests passed', 10, 72);
+      ctx.fillText(user + '@ensembles:~$ tail -f app.log', 10, 96);
+      ctx.fillStyle = '#9aa3b8';
+      ctx.fillText('… listening on :3000 ✓', 10, 120);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText(user + '@ensembles:~$ █', 10, 148);
+    });
+  }
+
   function tvTexture() {
     return canvasTexture(1024, 512, function (ctx, w, h) {
       ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, w, h);
@@ -239,23 +313,33 @@
     });
   }
 
-  /* ---------------- Room ---------------- */
+  /* ---------------- Room: round floor, star ring, central rug ---------------- */
   var floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 20),
+    new THREE.CircleGeometry(15.5, 64),
     new THREE.MeshLambertMaterial({ color: 0x2a2f42 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // Wood-ish centre strip for warmth.
-  var strip = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 0.6),
+  // Faint ring marking the star circle the compartments sit on.
+  var ring = new THREE.Mesh(
+    new THREE.RingGeometry(STAR_R - 0.08, STAR_R + 0.08, 96),
+    new THREE.MeshBasicMaterial({ color: 0x6c8cff, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.015, 0);
+  scene.add(ring);
+
+  // Warm round rug under the central lounge.
+  var rug = new THREE.Mesh(
+    new THREE.CircleGeometry(4.4, 48),
     new THREE.MeshLambertMaterial({ color: 0x3a3348 })
   );
-  strip.rotation.x = -Math.PI / 2;
-  strip.position.set(0, 0.01, 0);
-  scene.add(strip);
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(0, 0.02, -1.8);
+  rug.receiveShadow = true;
+  scene.add(rug);
 
   function addBox(w, h, d, color, x, y, z, opts) {
     var m = new THREE.Mesh(
@@ -272,39 +356,34 @@
     return m;
   }
 
-  // Low back wall + low side walls (walls "suggested", room stays open).
-  addBox(26, 5, 0.4, 0x232838, 0, 2.5, -10, { receive: true });
-  addBox(0.4, 2.4, 20, 0x1e2331, -13, 1.2, 0, { receive: true });
-  addBox(0.4, 2.4, 20, 0x1e2331, 13, 1.2, 0, { receive: true });
+  /* ---------------- Central lounge: TV + couch + cushions ---------------- */
+  var tv = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.5, 3.25),
+    new THREE.MeshBasicMaterial({ map: tvTexture() })
+  );
+  tv.position.set(0, 2.0, -4.2);
+  scene.add(tv);
+  // TV frame + console stand
+  addBox(6.9, 3.65, 0.12, 0x0a0a0f, 0, 2.0, -4.28);
+  tv.position.z = -4.2; // frame sits behind the screen plane
+  addBox(2.4, 0.35, 0.7, 0x14141c, 0, 0.18, -4.05); // console stand
 
   // Wall title above the TV.
   var titlePlane = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 1.1),
     new THREE.MeshBasicMaterial({ map: wallTitleTexture(), transparent: true })
   );
-  titlePlane.position.set(0, 4.35, -9.78);
+  titlePlane.position.set(0, 4.35, -4.3);
   scene.add(titlePlane);
 
-  /* ---------------- TV + couch area ---------------- */
-  var tv = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.5, 3.25),
-    new THREE.MeshBasicMaterial({ map: tvTexture() })
-  );
-  tv.position.set(0, 2.0, -9.75);
-  scene.add(tv);
-  // TV frame
-  addBox(6.9, 3.65, 0.12, 0x0a0a0f, 0, 2.0, -9.82);
-  tv.position.z = -9.74; // frame sits behind the screen plane
-  addBox(0.5, 0.5, 0.5, 0x14141c, 0, 0.25, -9.6); // TV stand
-
   // Coffee table between couch and TV + popcorn bowls.
-  addBox(3.2, 0.14, 1.3, 0x4a3524, 0, 0.5, -7.4, { cast: true });
-  addBox(0.12, 0.5, 0.12, 0x2c2118, -1.4, 0.25, -7.4);
-  addBox(0.12, 0.5, 0.12, 0x2c2118, 1.4, 0.25, -7.4);
+  addBox(3.2, 0.14, 1.3, 0x4a3524, 0, 0.5, -3.0, { cast: true });
+  addBox(0.12, 0.5, 0.12, 0x2c2118, -1.4, 0.25, -3.0);
+  addBox(0.12, 0.5, 0.12, 0x2c2118, 1.4, 0.25, -3.0);
   var popcorn = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.25, 12), new THREE.MeshLambertMaterial({ color: 0xe8b13c }));
-  popcorn.position.set(-0.8, 0.7, -7.4); scene.add(popcorn);
+  popcorn.position.set(-0.8, 0.7, -3.0); scene.add(popcorn);
   var popcorn2 = popcorn.clone();
-  popcorn2.position.set(0.9, 0.7, -7.4); scene.add(popcorn2);
+  popcorn2.position.set(0.9, 0.7, -3.0); scene.add(popcorn2);
 
   // Wide couch (seats 8), facing the TV (-z). The other 7 agents sit on
   // floor cushions in front of it — 15 seats in all, all facing Netflix.
@@ -321,7 +400,7 @@
   for (var ci = 0; ci < 8; ci++) {                        // seat cushions
     couchBox(1.6, 0.22, 2.0, 0x7a52b0, -6.3 + ci * 1.8, 0.98, -0.05);
   }
-  couch.position.set(0, 0, -5.2);
+  couch.position.set(0, 0, 0.2);
   scene.add(couch);
 
   // Floor cushions in front of the couch (second row of sitters).
@@ -332,66 +411,100 @@
       new THREE.CylinderGeometry(0.62, 0.7, 0.32, 16),
       new THREE.MeshLambertMaterial({ color: cushionColors[i] })
     );
-    c.position.set(x, 0.16, -3.4);
+    c.position.set(x, 0.16, -1.8);
     c.castShadow = true; c.receiveShadow = true;
     scene.add(c);
-    cushionSpots.push(new THREE.Vector3(x, -0.1, -3.4));
+    cushionSpots.push(new THREE.Vector3(x, -0.1, -1.8));
   });
 
-  /* ---------------- Department zones ---------------- */
-  var zones = {}; // dept -> { group, chairWorlds[3], deskFacingRotY }
+  /* ---------------- Department compartments (star points) ---------------- */
+  // Each compartment: low partitions, a rug, and THREE own workstations —
+  // each agent gets their own desk, own computer (monitor + keyboard) and
+  // own terminal screen. Divider panels give each workstation its own cubicle.
+  var zones = {}; // dept -> { group, chairWorlds[3], terminalWorlds[3], deskFacingRotY }
 
   DEPT_ORDER.forEach(function (dept) {
     var cfg = DEPTS[dept];
     var g = new THREE.Group();
+    var names = AGENT_DEFS.filter(function (d) { return d.dept === dept; })
+                           .map(function (d) { return d.name; });
 
     // Rug
-    var rug = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.5, 4.6),
-      new THREE.MeshLambertMaterial({ color: cfg.color, transparent: true, opacity: 0.28 })
+    var compRug = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.0, 4.8),
+      new THREE.MeshLambertMaterial({ color: cfg.color, transparent: true, opacity: 0.22 })
     );
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(0, 0.02, 0.6);
-    rug.receiveShadow = true;
-    g.add(rug);
+    compRug.rotation.x = -Math.PI / 2;
+    compRug.position.set(0, 0.02, 1.0);
+    compRug.receiveShadow = true;
+    g.add(compRug);
 
-    // Desk: top + legs (wider, for a 3-agent team)
-    var top = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 1.5), new THREE.MeshLambertMaterial({ color: 0x3d4358 }));
-    top.position.set(0, 0.95, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
-    [[-2.15, -0.6], [2.15, -0.6], [-2.15, 0.6], [2.15, 0.6]].forEach(function (p) {
-      var leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x222636 }));
-      leg.position.set(p[0], 0.45, p[1]); g.add(leg);
-    });
-
-    // Wide monitor (screen faces the chairs, +z local)
-    var screen = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 0.95, 0.08),
-      new THREE.MeshLambertMaterial({ color: 0x0d1017 })
-    );
-    screen.position.set(0, 1.6, -0.5); screen.castShadow = true; g.add(screen);
-    var glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.45, 0.8),
-      new THREE.MeshBasicMaterial({ color: cfg.color })
-    );
-    glow.position.set(0, 1.6, -0.45); g.add(glow);
-    var stand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), new THREE.MeshLambertMaterial({ color: 0x222636 }));
-    stand.position.set(0, 1.25, -0.5); g.add(stand);
-    // One keyboard per agent — three across the desk.
-    [-1.35, 0, 1.35].forEach(function (kx) {
-      var kb = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.4), new THREE.MeshLambertMaterial({ color: 0x14161f }));
-      kb.position.set(kx, 1.05, 0.05); g.add(kb);
-    });
-
-    // Three chairs (local z +1.3, facing the desk) — one per team member.
-    function makeChair(cx) {
-      var seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-      seat.position.set(cx, 0.55, 1.3); seat.castShadow = true; g.add(seat);
-      var back = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-      back.position.set(cx, 1.0, 1.75); back.castShadow = true; g.add(back);
-      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x1a1d29 }));
-      post.position.set(cx, 0.28, 1.3); g.add(post);
+    // Partitions: back wall + two side walls, with a dept-colour top rail.
+    var partMat = new THREE.MeshLambertMaterial({ color: 0x232838 });
+    var railMat = new THREE.MeshBasicMaterial({ color: cfg.color });
+    function partBox(w, h, d, x, y, z, mat) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || partMat);
+      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+      g.add(m); return m;
     }
-    [-1.35, 0, 1.35].forEach(makeChair);
+    partBox(6.6, 1.8, 0.12, 0, 0.9, -1.15);              // back wall
+    partBox(0.12, 1.8, 4.3, -3.3, 0.9, 1.0);             // side walls
+    partBox(0.12, 1.8, 4.3, 3.3, 0.9, 1.0);
+    partBox(6.6, 0.09, 0.16, 0, 1.84, -1.15, railMat);   // colour rails
+    partBox(0.16, 0.09, 4.3, -3.3, 1.84, 1.0, railMat);
+    partBox(0.16, 0.09, 4.3, 3.3, 1.84, 1.0, railMat);
+
+    // Three own workstations, side by side.
+    WS_X.forEach(function (wx, wi) {
+      // Own desk: top + legs
+      var top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 1.3), new THREE.MeshLambertMaterial({ color: 0x3d4358 }));
+      top.position.set(wx, 0.95, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
+      [[-0.7, -0.5], [0.7, -0.5], [-0.7, 0.5], [0.7, 0.5]].forEach(function (p) {
+        var leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), new THREE.MeshLambertMaterial({ color: 0x222636 }));
+        leg.position.set(wx + p[0], 0.45, p[1]); g.add(leg);
+      });
+
+      // Own computer: monitor (screen faces the chair, +z local)
+      var screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.6, 0.07),
+        new THREE.MeshLambertMaterial({ color: 0x0d1017 })
+      );
+      screen.position.set(wx - 0.28, 1.55, -0.5); screen.castShadow = true; g.add(screen);
+      var glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.85, 0.5),
+        new THREE.MeshBasicMaterial({ color: cfg.color })
+      );
+      glow.position.set(wx - 0.28, 1.55, -0.46); g.add(glow);
+      var stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.1), new THREE.MeshLambertMaterial({ color: 0x222636 }));
+      stand.position.set(wx - 0.28, 1.22, -0.5); g.add(stand);
+
+      // Own terminal: small screen with the agent's own prompt, beside the monitor.
+      var term = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.62, 0.46),
+        new THREE.MeshBasicMaterial({ map: terminalTexture(names[wi]) })
+      );
+      term.position.set(wx + 0.58, 1.24, -0.42);
+      term.rotation.x = -0.12;
+      g.add(term);
+
+      // Own keyboard
+      var kb = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.4), new THREE.MeshLambertMaterial({ color: 0x14161f }));
+      kb.position.set(wx, 1.05, 0.08); g.add(kb);
+
+      // Own chair (local z +1.3, facing the desk)
+      var seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
+      seat.position.set(wx, 0.55, 1.3); seat.castShadow = true; g.add(seat);
+      var back = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
+      back.position.set(wx, 1.0, 1.75); back.castShadow = true; g.add(back);
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x1a1d29 }));
+      post.position.set(wx, 0.28, 1.3); g.add(post);
+    });
+
+    // Divider panels between workstations — each agent's own cubicle.
+    [-0.95, 0.95].forEach(function (dx) {
+      var div = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 1.6), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
+      div.position.set(dx, 0.95, 0.25); div.castShadow = true; g.add(div);
+    });
 
     // Floor label with the department name
     var label = new THREE.Mesh(
@@ -399,26 +512,32 @@
       new THREE.MeshBasicMaterial({ map: floorLabelTexture(dept, cfg.css), transparent: true })
     );
     label.rotation.x = -Math.PI / 2;
-    label.position.set(0, 0.035, 3.0);
+    label.position.set(0, 0.035, 3.3);
     g.add(label);
 
+    // Face the compartment toward the central lounge: local +z points at the centre.
+    var rotY = Math.atan2(-cfg.pos[0], -cfg.pos[1]);
     g.position.set(cfg.pos[0], 0, cfg.pos[1]);
-    g.rotation.y = cfg.rotY;
+    g.rotation.y = rotY;
     scene.add(g);
 
-    zones[dept] = { group: g, deskFacingRotY: cfg.rotY + Math.PI, chairWorlds: null };
+    zones[dept] = { group: g, deskFacingRotY: rotY + Math.PI, chairWorlds: null, terminalWorlds: null };
   });
 
   scene.updateMatrixWorld(true);
   DEPT_ORDER.forEach(function (dept) {
-    zones[dept].chairWorlds = [-1.35, 0, 1.35].map(function (cx) {
+    zones[dept].chairWorlds = WS_X.map(function (cx) {
       return zones[dept].group.localToWorld(new THREE.Vector3(cx, 0, 1.3));
+    });
+    zones[dept].terminalWorlds = WS_X.map(function (cx) {
+      return zones[dept].group.localToWorld(new THREE.Vector3(cx, 1.5, -0.45));
     });
   });
 
   /* ---------------- Agents (anime-style humanoids) ---------------- */
   var agents = [];
   var agentsByDept = {};
+  var agentsByName = {};
   DEPT_ORDER.forEach(function (d) { agentsByDept[d] = []; });
 
   function makeAgent(def, homePos, homeRotY) {
@@ -498,20 +617,27 @@
       doing: 'Watching Netflix 🍿',
       move: null,              // { pts, i, onDone }
       phase: Math.random() * Math.PI * 2,
-      seatY: 0.1               // y while seated at a desk
+      seatY: 0.1,              // y while seated at a desk
+      terminalPos: null        // world pos of this agent's own terminal
     };
     agents.push(agent);
     agentsByDept[def.dept].push(agent);
+    agentsByName[def.name] = agent;
     return agent;
   }
 
-  // Couch row (8) + cushion row (7), all facing the TV.
+  // Couch row (8) + cushion row (7), all facing the TV in the central lounge.
   AGENT_DEFS.forEach(function (def, i) {
     if (i < 8) {
-      makeAgent(def, new THREE.Vector3(-6.3 + i * 1.8, 0.45, -5.15), Math.PI);
+      makeAgent(def, new THREE.Vector3(-6.3 + i * 1.8, 0.45, 0.15), Math.PI);
     } else {
       makeAgent(def, cushionSpots[i - 8].clone(), Math.PI);
     }
+  });
+  // Each agent's own terminal position (for message packets).
+  agents.forEach(function (a) {
+    var idx = agentsByDept[a.dept].indexOf(a);
+    a.terminalPos = zones[a.dept].terminalWorlds[idx].clone();
   });
 
   function lerpAngle(a, b, t) {
@@ -527,8 +653,8 @@
     var mid = from.clone().lerp(to, 0.5);
     var idx = agentsByDept[agent.dept].indexOf(agent);
     var lane = (idx - 1) * 0.9; // -0.9, 0, +0.9
-    mid.x = Math.max(-12, Math.min(12, mid.x + lane));
-    mid.z = Math.max(-9, Math.min(9, mid.z));
+    mid.x = Math.max(-13, Math.min(13, mid.x + lane));
+    mid.z = Math.max(-13, Math.min(13, mid.z));
     return mid;
   }
 
@@ -579,6 +705,92 @@
     renderAgents();
   }
 
+  /* ---------------- Agent chat (message bus) ---------------- */
+  function chatTime() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function clearChatTimers() {
+    chatTimers.forEach(function (id) { clearTimeout(id); });
+    chatTimers = [];
+  }
+
+  function clearPackets() {
+    packets.forEach(function (pk) { scene.remove(pk.mesh); });
+    packets = [];
+  }
+
+  function resetChat() {
+    clearChatTimers();
+    clearPackets();
+    chatTotal = 0;
+    chatCount.textContent = '0';
+    chatList.innerHTML = '';
+    var li = document.createElement('li');
+    li.className = 'chat-empty';
+    li.id = 'chat-empty';
+    li.textContent = 'No messages yet — start a ticket and watch the agents talk.';
+    chatList.appendChild(li);
+  }
+
+  // A glowing packet flies from the sender's terminal to the receiver's.
+  function spawnPacket(fromAgent, toAgent) {
+    if (!fromAgent || !toAgent || !fromAgent.terminalPos || !toAgent.terminalPos) return;
+    var mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 10, 10),
+      new THREE.MeshBasicMaterial({ color: DEPTS[fromAgent.dept].color })
+    );
+    mesh.position.copy(fromAgent.terminalPos);
+    scene.add(mesh);
+    var dist = fromAgent.terminalPos.distanceTo(toAgent.terminalPos);
+    packets.push({
+      mesh: mesh,
+      from: fromAgent.terminalPos.clone(),
+      to: toAgent.terminalPos.clone(),
+      t: 0,
+      dur: Math.max(0.5, Math.min(1.6, dist / 9))
+    });
+  }
+
+  // Send a message on the bus: chat feed row + packet between terminals.
+  // fromName may be 'Orchestrator' (no terminal) and toName may be 'everyone'.
+  function sendChat(fromName, toName, text) {
+    var fromAgent = agentsByName[fromName] || null;
+    var toAgent = agentsByName[toName] || null;
+    if (fromAgent && toAgent) spawnPacket(fromAgent, toAgent);
+
+    var empty = document.getElementById('chat-empty');
+    if (empty) empty.remove();
+
+    var li = document.createElement('li');
+    li.className = 'chat-row';
+    var dotColor = fromAgent ? fromAgent.color : '#6c8cff';
+    var initial = fromName === 'Orchestrator' ? '◆' : fromName.charAt(0);
+    li.innerHTML =
+      '<span class="chat-avatar" style="background:' + dotColor + '">' + initial + '</span>' +
+      '<span class="chat-body"><span class="chat-head"></span><span class="chat-text"></span></span>' +
+      '<span class="chat-time"></span>';
+    li.querySelector('.chat-head').textContent = fromName + ' → ' + toName;
+    li.querySelector('.chat-text').textContent = text;
+    li.querySelector('.chat-time').textContent = chatTime();
+    chatList.appendChild(li);
+    while (chatList.children.length > 14) chatList.removeChild(chatList.firstChild);
+    chatList.scrollTop = chatList.scrollHeight;
+    chatTotal += 1;
+    chatCount.textContent = String(chatTotal);
+  }
+
+  function scheduleStageChat(stage, ticket) {
+    var lines = CHAT_LINES[stage.dept] || [];
+    lines.forEach(function (line, k) {
+      chatTimers.push(setTimeout(function () {
+        sendChat(line.from, line.to, line.text.split('{ticket}').join(ticket.id));
+      }, WORK_MS * (0.25 + 0.25 * k)));
+    });
+  }
+
   /* ---------------- Ticket flow (one ticket at a time, 3-agent teams) ---------------- */
   function setBusy(b) {
     busy = b;
@@ -602,6 +814,8 @@
     currentStageIdx = 0;
     setBusy(true);
     currentTitle.textContent = ticket.id + ' — ' + ticket.title + '  (' + ticket.type + ')';
+    sendChat('Orchestrator', agentsByDept.Product[0].name,
+      'New ticket ' + ticket.id + ' — ' + ticket.title + '. Product team, it’s yours.');
     renderQueue();
     runStage();
   }
@@ -617,17 +831,19 @@
     currentStatus.textContent = 'Status: ' + stage.status + ' — team: ' + teamNames(team);
     officePill.textContent = '🔨 In ' + stage.dept + ' — ' + currentTicket.title;
     var arrived = 0;
+    var ticket = currentTicket;
     team.forEach(function (agent, i) {
-      agent.doing = 'Walking to ' + stage.dept + ' desk 🚶';
+      agent.doing = 'Walking to my terminal in ' + stage.dept + ' 🚶';
       agentWalkTo(agent, zones[stage.dept].chairWorlds[i], function () {
         agentSitAtDesk(agent);
         var mates = team.filter(function (a) { return a !== agent; }).map(function (a) { return a.name; }).join(' + ');
-        agent.doing = 'Working on "' + currentTicket.title + '" with ' + mates + ' ⌨️';
+        agent.doing = 'Working on "' + ticket.title + '" with ' + mates + ' ⌨️';
         renderAgents();
         arrived += 1;
         if (arrived === team.length) {
           workPhase = true;
           workStart = performance.now();
+          scheduleStageChat(stage, ticket);
         }
       });
     });
@@ -690,6 +906,7 @@
     officePill.textContent = '🛋️ Idle — agents relaxing';
     queue = DEMO_TICKETS.map(function (t) { return Object.assign({}, t); });
     customCount = 0;
+    resetChat();
     agents.forEach(function (a) {
       a.move = null;
       a.state = 'idle';
@@ -804,6 +1021,23 @@
       }
     });
 
+    // Message packets flying between terminals.
+    for (var pi = packets.length - 1; pi >= 0; pi--) {
+      var pk = packets[pi];
+      pk.t += dt / pk.dur;
+      if (pk.t >= 1) {
+        scene.remove(pk.mesh);
+        packets.splice(pi, 1);
+      } else {
+        var px = pk.from.x + (pk.to.x - pk.from.x) * pk.t;
+        var pz = pk.from.z + (pk.to.z - pk.from.z) * pk.t;
+        var py = pk.from.y + (pk.to.y - pk.from.y) * pk.t + Math.sin(pk.t * Math.PI) * 1.4;
+        pk.mesh.position.set(px, py, pz);
+        var s = 1 + Math.sin(pk.t * Math.PI) * 0.6;
+        pk.mesh.scale.set(s, s, s);
+      }
+    }
+
     // Work progress for the current stage (whole 3-agent team works together).
     if (workPhase && currentTicket && stageAgents.length) {
       var p = (performance.now() - workStart) / WORK_MS;
@@ -811,8 +1045,19 @@
         workPhase = false;
         setProgress((currentStageIdx + 1) / STAGES.length);
         var doneTeam = stageAgents.slice();
+        var doneStage = STAGES[currentStageIdx];
+        var ticket = currentTicket;
         stageAgents = [];
         currentStageIdx += 1;
+        // Handoff message to the next department's team lead (or "done").
+        var nextStage = STAGES[currentStageIdx];
+        if (nextStage) {
+          sendChat(doneTeam[0].name, agentsByDept[nextStage.dept][0].name,
+            HANDOFFS[doneStage.dept].split('{ticket}').join(ticket.id));
+        } else {
+          sendChat(doneTeam[0].name, 'everyone',
+            HANDOFFS[doneStage.dept].split('{ticket}').join(ticket.id));
+        }
         var homeCount = 0;
         doneTeam.forEach(function (a) {
           agentWalkHome(a, function () {
@@ -828,6 +1073,7 @@
     renderer.render(scene, camera);
   }
 
+  resetChat();
   renderQueue();
   renderAgents();
   animate();

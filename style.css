@@ -287,6 +287,31 @@ body {
 
 .legend-list { gap: 6px; }
 .legend-list li { display: flex; align-items: center; gap: 9px; font-size: 13.5px; }
+
+/* Agent chat (message bus) */
+.chat-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: 260px; overflow-y: auto;
+}
+.chat-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 12px 0; }
+.chat-row {
+  display: flex; align-items: flex-start; gap: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+.chat-avatar {
+  width: 26px; height: 26px; flex: 0 0 26px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 12px; color: #fff;
+}
+.chat-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-head { font-size: 12px; font-weight: 700; color: var(--accent); }
+.chat-text { font-size: 13px; line-height: 1.45; word-wrap: break-word; }
+.chat-time { font-size: 11px; color: var(--muted); white-space: nowrap; padding-top: 2px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 .dot-product    { background: var(--blue); }
 .dot-engineering{ background: var(--green); }

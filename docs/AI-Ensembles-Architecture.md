@@ -2,8 +2,10 @@
 
 **Project:** Sahil Shreya Gore's AI Ensembles
 **Repository:** https://github.com/Sahil2218/sahil-shreya-gores-ai-ensembles
-**Version:** 1.0 — 30 December 2026
+**Version:** 1.1 — 30 December 2026
 **Status:** Architecture approved; v1 implementation is the 3D demo UI in this repo.
+v1.1 adds the star-office layout, per-agent workstations and the inter-agent
+messaging bus.
 
 ---
 
@@ -18,6 +20,16 @@ an Orchestrator and sharing one memory board. Work flows through the Jira hierar
 
 — and every state change is written back to Jira and GitHub automatically, with a human
 approving at the key gates.
+
+The ensemble works in a **star office**: the five departments sit in five
+compartments arranged as the points of a star (72 degrees apart) around a central
+lounge with a couch and a Netflix TV, where all 15 agents relax when idle. No
+department is "first in line" — every compartment has equal, short radial access to
+the lounge and to the central hub. Each of the 15 agents has **their own workstation**
+inside their department's compartment — own desk, own computer (monitor + keyboard)
+and own terminal — and works standalone on their own machine. Agents talk to each
+other over a **message bus**: direct messages for handoffs, questions and
+confirmations, while durable state lives on the shared memory board.
 
 Design goals:
 
@@ -37,7 +49,7 @@ Design goals:
 | Product owner / Sahil | Creates Epics and Features in Jira; approves plans and releases |
 | Jira Cloud | Source of truth for work items and their status |
 | GitHub | Source of truth for code: branches, pull requests, CI |
-| AI Ensembles | The ensemble: Orchestrator + five departments + shared memory |
+| AI Ensembles | The ensemble: Orchestrator + five departments + shared memory + message bus |
 | 3D Office UI | Live visualisation and control panel (static web app) |
 | CI (GitHub Actions) | Runs tests and builds on every PR |
 | Chat / notifications | Status updates (Slack / email) on ticket movement |
@@ -46,9 +58,11 @@ Design goals:
 
 ![AI Ensembles architecture](architecture-diagram.png)
 
-*Figure 1 — Work enters from Jira, the Orchestrator routes it through the five
-departments in sequence, the shared memory board keeps every agent in sync, and
-results land back in Jira and GitHub.*
+*Figure 1 — Work enters from Jira into the central hub (Orchestrator, message bus
+and shared memory board). The five departments sit as the five points of a star
+around the hub, tickets flow around the ring Product → Engineering → QA → Review →
+DevOps, and results land back in Jira and GitHub. Agents message each other over the
+bus and relax in the central lounge when idle.*
 
 ## 4. Components
 
@@ -65,6 +79,8 @@ The single entry point for all work. Responsibilities:
   `Product → Engineering → QA → Review → DevOps → Done`.
 - Retries failed steps (max 3 attempts), then escalates to a human.
 - Owns the shared memory board (writes decisions, reads context for every handoff).
+- Sits on the message bus: routes handoffs, receives alerts and escalations, and
+  broadcasts ticket assignments.
 
 Tools: Jira REST API, GitHub REST API, ticket state store, notification service.
 
@@ -81,17 +97,29 @@ query blindly — a structured board with:
 - **Approvals** — who approved what, and when.
 
 Implementation: a small document store (Postgres + pgvector for semantic recall in
-v2; a JSON store is enough for v1). Every handoff between departments passes
-through the board, never agent-to-agent directly — this keeps departments
-decoupled and makes the whole run replayable.
+v2; a JSON store is enough for v1). The board is the **durable shared state**: every
+handoff between departments writes its state here first, so the whole run is
+replayable even if a message is lost. Direct agent-to-agent coordination, by
+contrast, happens over the message bus (see §6) — the board is where things are
+remembered, the bus is how agents talk.
 
 ### 4.3 The five departments
+
+Each department is a team of 3 named agents who work one ticket at a time. The
+roster is fixed:
+
+- **Product** — Mira, Yuna, Theo
+- **Engineering** — Kenji, Arjun, Zara
+- **QA** — Aiko, Priya, Leo
+- **Review** — Ren, Meera, Anaya
+- **DevOps** — Sora, Kabir, Nina
 
 #### Department 1 — Product (blue)
 
 | | |
 |---|---|
-| **Agents** | Story Decomposer, Acceptance Criteria Writer, Scope Guard |
+| **Agents** | Mira, Yuna, Theo — Story Decomposer, Acceptance Criteria Writer, Scope Guard |
+| **Workstations** | 3 — one per agent (own desk, own computer + terminal) |
 | **Job** | Turn a Feature into well-formed Stories with acceptance criteria; keep scope from creeping. |
 | **Tools** | Jira API, product docs / wiki search, past-ticket recall |
 | **Inputs** | Feature or Epic from the Orchestrator |
@@ -102,7 +130,8 @@ decoupled and makes the whole run replayable.
 
 | | |
 |---|---|
-| **Agents** | Implementer, Test Author, Refactorer |
+| **Agents** | Kenji, Arjun, Zara — Implementer, Test Author, Refactorer |
+| **Workstations** | 3 — one per agent (own desk, own computer + terminal) |
 | **Job** | Implement the Story in code, following repo conventions; open a pull request. |
 | **Tools** | GitHub API, code search, file editor, terminal (build/test), CI status |
 | **Inputs** | Story + acceptance criteria + repo context from the board |
@@ -113,7 +142,8 @@ decoupled and makes the whole run replayable.
 
 | | |
 |---|---|
-| **Agents** | Test Runner, Edge-Case Hunter, Bug Reporter |
+| **Agents** | Aiko, Priya, Leo — Test Runner, Edge-Case Hunter, Bug Reporter |
+| **Workstations** | 3 — one per agent (own desk, own computer + terminal) |
 | **Job** | Verify the PR against the acceptance criteria; hunt edge cases; report failures as Jira Tasks. |
 | **Tools** | Test runner, browser automation, API client, Jira API |
 | **Inputs** | PR + acceptance criteria |
@@ -124,7 +154,8 @@ decoupled and makes the whole run replayable.
 
 | | |
 |---|---|
-| **Agents** | Code Reviewer, Security Scanner, Standards Checker |
+| **Agents** | Ren, Meera, Anaya — Code Reviewer, Security Scanner, Standards Checker |
+| **Workstations** | 3 — one per agent (own desk, own computer + terminal) |
 | **Job** | Review the PR for correctness, security and style; approve or request changes. |
 | **Tools** | GitHub PR review API, static analysis, dependency scanner |
 | **Inputs** | PR + test report + board context |
@@ -135,14 +166,196 @@ decoupled and makes the whole run replayable.
 
 | | |
 |---|---|
-| **Agents** | Release Manager, Deployer, Monitor |
+| **Agents** | Sora, Kabir, Nina — Release Manager, Deployer, Monitor |
+| **Workstations** | 3 — one per agent (own desk, own computer + terminal) |
 | **Job** | Merge, run CI/CD, deploy to staging then production, watch health after release. |
 | **Tools** | GitHub Actions, deployment pipeline, logs/metrics, feature flags |
 | **Inputs** | Approved PR |
 | **Outputs** | Deployed release, release notes linked to the Jira Feature; Jira status → "Done"; rollback if health checks fail |
 | **Quality gate** | Staging health checks pass before production; production deploy needs human approval (human-in-the-loop gate). |
 
-## 5. End-to-end workflow
+## 5. Per-agent workstations & terminals
+
+Every one of the 15 agents has **their own workstation** inside their department's
+compartment — no shared machines, no hot-desking:
+
+- **Own desk** — the agent's place in the compartment, beside their two teammates.
+- **Own computer** — monitor + keyboard, with the agent's own tools, prompts and
+  local checkout.
+- **Own terminal** — the agent runs builds, tests and commands in their own
+  terminal session.
+
+Agents work **standalone on their own machines**. A ticket is owned by one agent at
+a time, and that agent does the work on their own terminal. When a ticket's 3-agent
+team is active, the three agents work **side by side**, each on their own terminal —
+they coordinate by messaging each other and by writing to the board, never by
+sharing a screen or a keyboard.
+
+Why one workstation per agent:
+
+- **No contention** — an agent never waits for a machine, a terminal or a build.
+- **Clear ownership** — one agent, one terminal, one ticket at a time; the run log
+  can say exactly who ran what, where.
+- **Parallel work** — the three agents in a department can work three tickets (or
+  three parts of one ticket) at once, each on their own machine.
+- **Private working state stays private** — scratch notes, local checkouts and
+  in-progress edits live on the agent's own machine; only finished, durable state
+  goes to the shared memory board (§4.2).
+
+When an agent has no ticket, they leave their workstation and relax in the central
+lounge (§7) — the workstation stays theirs, waiting for the next ticket.
+
+## 6. Inter-agent messaging bus
+
+Agents talk to each other over a **message bus** — the ephemeral coordination
+channel of the ensemble. Any agent can send a direct message to any other agent
+(same department or across departments), and the Orchestrator is on the bus too,
+routing assignments and receiving escalations.
+
+### 6.1 Message envelope
+
+Every message is a JSON envelope:
+
+```json
+{
+  "id": "msg-20261230-0042",
+  "from": "kenji",
+  "to": "aiko",
+  "ticket": "AI-123",
+  "type": "handoff",
+  "body": "PR #58 ready for QA — branch ensemble/AI-123-auth-refresh.",
+  "ts": "2026-12-30T10:15:00Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique message id — used to dedupe deliveries (see §6.4) |
+| `from` | Sending agent (lowercase agent name, e.g. `kenji`, or `orchestrator`) |
+| `to` | Receiving agent, or a department (`qa`) for a department-wide message |
+| `ticket` | The Jira ticket the message is about |
+| `type` | One of the four message types below |
+| `body` | The message content — short, plain text (a pointer, not the payload) |
+| `ts` | UTC timestamp the message was sent |
+
+The body carries a **pointer, not the payload**: the actual work (code, test
+report, acceptance criteria) lives on the shared memory board or in GitHub/Jira;
+the message just says "it's ready, here's where to look".
+
+### 6.2 Message types
+
+| Type | Used for | Example |
+|---|---|---|
+| `handoff` | Passing a ticket to the next agent/department | Kenji → Aiko: "PR ready for QA" |
+| `question` | Asking another agent for information or a decision | Priya → Kenji: "Does this endpoint need auth?" |
+| `confirmation` | Acknowledging receipt or confirming a fact | Aiko → Kenji: "QA passed, forwarding to Review" |
+| `alert` | Urgent notice — a failure, a blocker, an escalation | Leo → Orchestrator: "QA looped twice on AI-123" |
+
+### 6.3 Handoff protocol
+
+A handoff is the most important message in the system — it is how a ticket moves
+between departments. The protocol is:
+
+1. **Write first, then tell** — the sending agent writes the durable state to the
+   shared memory board (what was done, where the PR is, the test report) *before*
+   sending the handoff message.
+2. **Send the handoff** — a `handoff` message on the bus, addressed to the
+   receiving agent (or their department), naming the ticket.
+3. **Acknowledge** — the receiver reads the board state, then replies with a
+   `confirmation`. Until the ack arrives, the ticket is still the sender's
+   responsibility.
+4. **Retry, then escalate** — if no ack arrives, the sender retries (max 3
+   attempts, with back-off). After 3 failed attempts the sender sends an `alert`
+   to the Orchestrator, which escalates to a human.
+
+A question works the same way at smaller scale: ask, wait for the answer, retry
+once, then escalate to the Orchestrator instead of blocking the ticket forever.
+
+### 6.4 Bus vs shared memory board
+
+| | Message bus | Shared memory board |
+|---|---|---|
+| **What it is** | Ephemeral coordination channel | Durable shared state |
+| **What flows** | Short direct messages (handoffs, questions, confirmations, alerts) | Ticket context, decisions, working notes, approvals |
+| **Lifetime** | Delivered and forgotten (logged to the run log for audit) | Kept for the life of the ticket and beyond |
+| **If it is lost** | Redelivered (at-least-once) or re-asked | Nothing is lost — the board is the record |
+| **Who reads it** | The addressed agent(s) | Any agent, any time |
+
+Rule of thumb: **if another agent needs to find it later, it goes on the board;
+if another agent needs to act on it now, it goes on the bus.** A handoff does
+both — state on the board, nudge on the bus.
+
+### 6.5 Delivery and ordering
+
+- **At-least-once delivery with acknowledgements** — every message is delivered
+  at least once; the receiver acks, and the sender retries until it gets one.
+  Because a message can arrive twice, receivers **dedupe by `id`** — a message
+  id already seen is ignored, so a retried handoff never moves a ticket twice.
+- **Ordered per ticket** — messages about the same ticket are delivered in the
+  order they were sent (per-ticket FIFO, via a per-ticket sequence number). A
+  `confirmation` for a handoff can never overtake the handoff itself. Messages
+  about *different* tickets are independent and may arrive in any order.
+- **No global ordering** — the bus does not promise one total order across all
+  tickets; the board is the single source of truth for "what is the current state
+  of this ticket".
+
+## 7. The star-topology office
+
+The office is a **star**: five department compartments arranged as the five points
+of a star — 72 degrees apart — around a central lounge / common room.
+
+```
+              Product
+                ★
+        DevOps       Engineering
+           ★             ★
+              ┌─────────┐
+              │  LOUNGE │
+              │ couch + │
+              │ Netflix │
+              │   TV    │
+              └─────────┘
+           ★             ★
+        Review           QA
+```
+
+### 7.1 The central lounge
+
+At the centre of the star is the lounge — the common room with the **couch and the
+Netflix TV**. It is where **all 15 agents relax when idle**: between tickets, while
+waiting on a human gate, or while a CI run finishes. The lounge is shared, neutral
+ground — it belongs to no department, so an agent from Product and an agent from
+DevOps end up on the same couch, which is where the cross-department questions
+that never needed a formal message get asked.
+
+### 7.2 The compartment model
+
+Each department lives in its own **compartment** — one point of the star:
+
+- **Self-contained** — a compartment holds its department's 3 workstations
+  (§5), its tools and its whiteboard. Work happens inside the compartment.
+- **One boundary** — a ticket enters a compartment via the bus (a handoff
+  message) and leaves the same way. Nothing else crosses the boundary.
+- **Equal, short radial access** — every compartment is the same short distance
+  from the central lounge and from the hub. No department is "first in line";
+  Product is no closer to the centre than DevOps, and no ticket has to travel
+  through one department's space to reach another's.
+
+### 7.3 Why a star, not a line
+
+The pipeline is still `Product → Engineering → QA → Review → DevOps` — but
+that is a *logical* order, not a corridor. In a line office, the first department
+is closest to the door and the last is furthest away, and a ticket physically
+queues through each room in turn. In the star, the ticket's journey runs
+**around the ring** (or through the central hub on the bus), and every department
+is equidistant from the centre. The layout encodes the design rule: **no
+department is privileged by position** — each one is one hop from the hub, one
+hop from the lounge, and one handoff from its neighbours.
+
+In the 3D UI in this repo, the office is drawn this way: five compartments at the
+star points, the lounge at the centre, and tickets moving around the ring.
+
+## 8. End-to-end workflow
 
 1. **Intake** — A Feature is created in Jira (or via the 3D UI). The Jira webhook
    reaches the Orchestrator.
@@ -167,7 +380,7 @@ Jira Feature ──▶ Triage ──▶ Product ──▶ Engineering ──▶ 
                                                               merge)
 ```
 
-## 6. Jira integration
+## 9. Jira integration
 
 - **Inbound:** Jira webhooks (`jira:issue_created`, `jira:issue_updated`) → the
   Orchestrator's intake endpoint.
@@ -180,7 +393,7 @@ Jira Feature ──▶ Triage ──▶ Product ──▶ Engineering ──▶ 
   Done. Custom fields carry the PR URL and the department currently owning the
   ticket.
 
-## 7. GitHub integration
+## 10. GitHub integration
 
 - One branch per Story (`ensemble/<story-key>-<slug>`), PRs linked to Jira via the
   Story key in the branch name and PR body.
@@ -191,7 +404,7 @@ Jira Feature ──▶ Triage ──▶ Product ──▶ Engineering ──▶ 
 - The 3D UI and this document live in this repository; the UI is served by
   GitHub Pages.
 
-## 8. Human-in-the-loop gates
+## 11. Human-in-the-loop gates
 
 Agents never do these things alone:
 
@@ -203,38 +416,41 @@ Agents never do these things alone:
 
 Humans approve from Jira (a comment / status change) or from the 3D UI.
 
-## 9. Observability
+## 12. Observability
 
 - **Live board (3D UI)** — where every ticket is, which agent holds it, and what
   each agent is doing right now.
 - **Run log** — every agent action, tool call and decision, with timestamps,
-  stored per ticket on the board.
+  stored per ticket on the board. Bus messages are logged here too, for audit.
 - **Metrics** — cycle time per department, QA loop count, human-gate wait time,
   cost per ticket (model tokens), failure rate.
 - **Alerts** — a ticket stuck in one department longer than its budget, or any
   escalation, notifies the human immediately.
 
-## 10. Data model (v1)
+## 13. Data model (v1)
 
 - **Ticket** — id, jira key, type (Epic/Feature/Story/Task), title, status,
   department, assignee agent, parent key, PR URL, acceptance criteria.
 - **Run** — id, ticket id, department, agent, started/finished, outcome, notes.
 - **Decision** — id, run id, text, reasoning, timestamp.
 - **Approval** — id, gate, ticket id, approver, decision, timestamp.
+- **Message** — id, from, to, ticket, type (handoff / question / confirmation /
+  alert), body, ts, acked.
 
-## 11. Technology choices (v1)
+## 14. Technology choices (v1)
 
 | Layer | Choice | Why |
 |---|---|---|
 | Agent runtime | Python + LangChain/LangGraph (or plain functions) | Fast to build, easy to swap models |
 | Models | Any OpenAI/Anthropic/local model per department | Different departments need different strengths |
 | Orchestration | State machine in the Orchestrator + event queue | Deterministic pipeline, easy to audit |
+| Message bus | In-process queue in v1 (Redis Streams / NATS in v2) | At-least-once + per-ticket ordering, no new infra in v1 |
 | Memory board | JSON store in v1, Postgres + pgvector in v2 | v1 needs no infrastructure |
 | Jira / GitHub | Official REST APIs + webhooks | No extra services |
 | Visualisation | Three.js static site on GitHub Pages | Zero backend, runs anywhere |
 | CI | GitHub Actions | Already where the code lives |
 
-## 12. Build steps
+## 15. Build steps
 
 1. **Repo + docs (done in v1)** — this repository, the architecture document,
    and the 3D demo UI on GitHub Pages.
@@ -245,11 +461,13 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 5. **QA department** — test runner + bug-task loop.
 6. **Review department** — reviewer + scanners; merge-approval gate.
 7. **DevOps department** — CI/CD wiring, staging → production, monitoring.
-8. **Connect the 3D UI to the live backend** — replace the demo queue with the
+8. **Message bus** — envelope, handoff protocol, at-least-once delivery with acks,
+   per-ticket ordering.
+9. **Connect the 3D UI to the live backend** — replace the demo queue with the
    real ticket feed (WebSocket/SSE).
-9. **Harden** — retries, escalation, metrics, cost tracking, audit log.
+10. **Harden** — retries, escalation, metrics, cost tracking, audit log.
 
-## 13. Risks and mitigations
+## 16. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
@@ -258,8 +476,9 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 | Jira/GitHub drift (statuses out of sync) | Single writer (the Orchestrator) for status changes; nightly reconciliation job |
 | Hallucinated acceptance criteria | Criteria must quote the Feature text; human approves the plan |
 | Secrets in code or logs | Scanner in Review; secrets never written to the board |
+| A handoff message is lost or delivered twice | Board-first handoff protocol; at-least-once delivery with acks; dedupe by message id |
 
-## 14. What is in this repository
+## 17. What is in this repository
 
 - `index.html`, `style.css`, `app.js` — the 3D anime office UI (Three.js).
 - `docs/AI-Ensembles-Architecture.md` — this document (source).
@@ -269,4 +488,4 @@ Humans approve from Jira (a comment / status change) or from the 3D UI.
 
 ---
 
-*Built for Sahil — AI Ensembles, v1.0, 30 December 2026.*
+*Built for Sahil — AI Ensembles, v1.1, 30 December 2026.*

@@ -1,6 +1,7 @@
 /* AI Ensembles — 3D Anime Office
    Plain static site, no build step. Three.js r128 (non-module) from CDN.
-   Agents idle on the couch watching Netflix; tickets walk them through
+   15 agents idle on the couch watching Netflix; one ticket at a time,
+   each stage worked by the full 3-agent team of that department:
    Product -> Engineering -> QA -> Review -> DevOps, then back to the couch. */
 (function () {
   'use strict';
@@ -14,10 +15,12 @@
   var titleInput = $('ticket-title');
   var typeSelect = $('ticket-type');
   var queueList = $('queue-list');
-  var queueHint = $('queue-hint');
   var agentList = $('agent-list');
   var ticketCount = $('ticket-count');
-  var activeList = $('active-list');
+  var currentTitle = $('current-title');
+  var currentStatus = $('current-status');
+  var progressFill = $('progress-fill');
+  var progressLabel = $('progress-label');
   var stageLabel = $('stage-label');
   var officePill = $('office-state-pill');
   var webglError = $('webgl-error');
@@ -39,17 +42,23 @@
   };
   var DEPT_ORDER = ['Product', 'Engineering', 'QA', 'Review', 'DevOps'];
 
+  // 3 agents per department — 15 in total. One ticket, one 3-agent team per stage.
   var AGENT_DEFS = [
-    { dept: 'Product',     name: 'Pia',   hair: 0x2b1a12 },
-    { dept: 'Product',     name: 'Pablo', hair: 0x111111 },
-    { dept: 'Engineering', name: 'Eli',   hair: 0x3a2a1a },
-    { dept: 'Engineering', name: 'Ada',   hair: 0xb5651d },
-    { dept: 'QA',          name: 'Quinn', hair: 0x111111 },
-    { dept: 'QA',          name: 'Zoe',   hair: 0x6b3fa0 },
-    { dept: 'Review',      name: 'Ravi',  hair: 0x1a1a1a },
-    { dept: 'Review',      name: 'Mira',  hair: 0x4a2c14 },
-    { dept: 'DevOps',      name: 'Dex',   hair: 0x222222 },
-    { dept: 'DevOps',      name: 'Nova',  hair: 0xc0c0c0 }
+    { dept: 'Product',     name: 'Mira',  hair: 0x2b1a12 },
+    { dept: 'Product',     name: 'Yuna',  hair: 0x111111 },
+    { dept: 'Product',     name: 'Theo',  hair: 0x8a5a2b },
+    { dept: 'Engineering', name: 'Kenji', hair: 0x3a2a1a },
+    { dept: 'Engineering', name: 'Arjun', hair: 0xb5651d },
+    { dept: 'Engineering', name: 'Zara',  hair: 0x222222 },
+    { dept: 'QA',          name: 'Aiko',  hair: 0x111111 },
+    { dept: 'QA',          name: 'Priya', hair: 0x6b3fa0 },
+    { dept: 'QA',          name: 'Leo',   hair: 0x1f4d2e },
+    { dept: 'Review',      name: 'Ren',   hair: 0x1a1a1a },
+    { dept: 'Review',      name: 'Meera', hair: 0x4a2c14 },
+    { dept: 'Review',      name: 'Anaya', hair: 0x7a1f1f },
+    { dept: 'DevOps',      name: 'Sora',  hair: 0x222222 },
+    { dept: 'DevOps',      name: 'Kabir', hair: 0xc0c0c0 },
+    { dept: 'DevOps',      name: 'Nina',  hair: 0x3a3a3a }
   ];
 
   var STAGES = [
@@ -59,7 +68,7 @@
     { dept: 'Review',      status: 'In Review' },
     { dept: 'DevOps',      status: 'Deploying' }
   ];
-  var WORK_MS = 4200; // time each agent spends "working" at a desk
+  var WORK_MS = 4200; // time the 3-agent team spends "working" at a desk
 
   var DEMO_TICKETS = [
     { id: 'AE-101', title: 'AI Ensembles Platform',      type: 'Epic',    status: 'Queued' },
@@ -68,21 +77,14 @@
     { id: 'AE-104', title: 'Write unit tests for triage', type: 'Task',    status: 'Queued' }
   ];
 
-  var MAX_ACTIVE = 3; // up to 3 tickets run at once
-  var queue = DEMO_TICKETS.map(function (t) { return freshTicket(t); });
+  var queue = DEMO_TICKETS.map(function (t) { return Object.assign({}, t); });
   var customCount = 0;
-  var teamBusy = {};   // dept -> ticket using that dept's team, or null
-  var waitQueues = {}; // dept -> tickets waiting for that team, in order
-  DEPT_ORDER.forEach(function (d) { teamBusy[d] = null; waitQueues[d] = []; });
-
-  // A ticket's flow state lives on the ticket so several can run at once.
-  function freshTicket(t) {
-    return {
-      id: t.id, title: t.title, type: t.type, status: 'Queued',
-      stageIdx: 0, stageState: 'idle', stageProgress: 0,
-      team: [], waitDept: null, workStart: 0
-    };
-  }
+  var currentTicket = null;
+  var currentStageIdx = 0;
+  var busy = false;
+  var workPhase = false;
+  var workStart = 0;
+  var stageAgents = []; // the 3-agent team working the current stage
 
   /* ---------------- Three.js setup ---------------- */
   var renderer;
@@ -304,29 +306,31 @@
   var popcorn2 = popcorn.clone();
   popcorn2.position.set(0.9, 0.7, -7.4); scene.add(popcorn2);
 
-  // Long couch (seats 5), facing the TV (-z).
+  // Wide couch (seats 8), facing the TV (-z). The other 7 agents sit on
+  // floor cushions in front of it — 15 seats in all, all facing Netflix.
   var couch = new THREE.Group();
   function couchBox(w, h, d, color, x, y, z) {
     var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color }));
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
     couch.add(m); return m;
   }
-  couchBox(9, 0.9, 2.4, 0x5b3a8c, 0, 0.45, 0);          // base
-  couchBox(9, 1.0, 0.5, 0x6b449e, 0, 1.15, 1.0);        // backrest (behind sitters, +z side)
-  couchBox(0.5, 0.7, 2.4, 0x6b449e, -4.5, 1.15, 0);     // armrests
-  couchBox(0.5, 0.7, 2.4, 0x6b449e, 4.5, 1.15, 0);
-  for (var ci = 0; ci < 5; ci++) {                        // seat cushions
-    couchBox(1.6, 0.22, 2.0, 0x7a52b0, -3.6 + ci * 1.8, 0.98, -0.05);
+  couchBox(14.4, 0.9, 2.4, 0x5b3a8c, 0, 0.45, 0);       // base
+  couchBox(14.4, 1.0, 0.5, 0x6b449e, 0, 1.15, 1.0);     // backrest (behind sitters, +z side)
+  couchBox(0.5, 0.7, 2.4, 0x6b449e, -7.2, 1.15, 0);     // armrests
+  couchBox(0.5, 0.7, 2.4, 0x6b449e, 7.2, 1.15, 0);
+  for (var ci = 0; ci < 8; ci++) {                        // seat cushions
+    couchBox(1.6, 0.22, 2.0, 0x7a52b0, -6.3 + ci * 1.8, 0.98, -0.05);
   }
   couch.position.set(0, 0, -5.2);
   scene.add(couch);
 
   // Floor cushions in front of the couch (second row of sitters).
   var cushionSpots = [];
-  [-3.6, -1.8, 0, 1.8, 3.6].forEach(function (x, i) {
+  var cushionColors = [0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0xef4444, 0x3b82f6, 0x22c55e];
+  [-5.4, -3.6, -1.8, 0, 1.8, 3.6, 5.4].forEach(function (x, i) {
     var c = new THREE.Mesh(
       new THREE.CylinderGeometry(0.62, 0.7, 0.32, 16),
-      new THREE.MeshLambertMaterial({ color: [0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0xef4444][i] })
+      new THREE.MeshLambertMaterial({ color: cushionColors[i] })
     );
     c.position.set(x, 0.16, -3.4);
     c.castShadow = true; c.receiveShadow = true;
@@ -335,7 +339,7 @@
   });
 
   /* ---------------- Department zones ---------------- */
-  var zones = {}; // dept -> { group, chairWorld, deskFacingRotY }
+  var zones = {}; // dept -> { group, chairWorlds[3], deskFacingRotY }
 
   DEPT_ORDER.forEach(function (dept) {
     var cfg = DEPTS[dept];
@@ -351,46 +355,43 @@
     rug.receiveShadow = true;
     g.add(rug);
 
-    // Desk: top + legs
-    var top = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 1.5), new THREE.MeshLambertMaterial({ color: 0x3d4358 }));
+    // Desk: top + legs (wider, for a 3-agent team)
+    var top = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 1.5), new THREE.MeshLambertMaterial({ color: 0x3d4358 }));
     top.position.set(0, 0.95, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
-    [[-1.55, -0.6], [1.55, -0.6], [-1.55, 0.6], [1.55, 0.6]].forEach(function (p) {
+    [[-2.15, -0.6], [2.15, -0.6], [-2.15, 0.6], [2.15, 0.6]].forEach(function (p) {
       var leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x222636 }));
       leg.position.set(p[0], 0.45, p[1]); g.add(leg);
     });
 
-    // Monitor (screen faces the chair, +z local)
+    // Wide monitor (screen faces the chairs, +z local)
     var screen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.6, 0.95, 0.08),
+      new THREE.BoxGeometry(2.6, 0.95, 0.08),
       new THREE.MeshLambertMaterial({ color: 0x0d1017 })
     );
     screen.position.set(0, 1.6, -0.5); screen.castShadow = true; g.add(screen);
     var glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.45, 0.8),
+      new THREE.PlaneGeometry(2.45, 0.8),
       new THREE.MeshBasicMaterial({ color: cfg.color })
     );
     glow.position.set(0, 1.6, -0.45); g.add(glow);
     var stand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), new THREE.MeshLambertMaterial({ color: 0x222636 }));
     stand.position.set(0, 1.25, -0.5); g.add(stand);
-    // Keyboard
-    var kb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.4), new THREE.MeshLambertMaterial({ color: 0x14161f }));
-    kb.position.set(0, 1.05, 0.05); g.add(kb);
+    // One keyboard per agent — three across the desk.
+    [-1.35, 0, 1.35].forEach(function (kx) {
+      var kb = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.4), new THREE.MeshLambertMaterial({ color: 0x14161f }));
+      kb.position.set(kx, 1.05, 0.05); g.add(kb);
+    });
 
-    // Chair (local z +1.3, facing the desk)
-    var seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-    seat.position.set(0, 0.55, 1.3); seat.castShadow = true; g.add(seat);
-    var back = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-    back.position.set(0, 1.0, 1.75); back.castShadow = true; g.add(back);
-    var post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x1a1d29 }));
-    post.position.set(0, 0.28, 1.3); g.add(post);
-
-    // Second chair for the teammate — every task is worked on by a team, not one agent.
-    var seat2 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-    seat2.position.set(1.35, 0.55, 1.3); seat2.castShadow = true; g.add(seat2);
-    var back2 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
-    back2.position.set(1.35, 1.0, 1.75); back2.castShadow = true; g.add(back2);
-    var post2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x1a1d29 }));
-    post2.position.set(1.35, 0.28, 1.3); g.add(post2);
+    // Three chairs (local z +1.3, facing the desk) — one per team member.
+    function makeChair(cx) {
+      var seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
+      seat.position.set(cx, 0.55, 1.3); seat.castShadow = true; g.add(seat);
+      var back = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2c3145 }));
+      back.position.set(cx, 1.0, 1.75); back.castShadow = true; g.add(back);
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x1a1d29 }));
+      post.position.set(cx, 0.28, 1.3); g.add(post);
+    }
+    [-1.35, 0, 1.35].forEach(makeChair);
 
     // Floor label with the department name
     var label = new THREE.Mesh(
@@ -405,13 +406,14 @@
     g.rotation.y = cfg.rotY;
     scene.add(g);
 
-    zones[dept] = { group: g, deskFacingRotY: cfg.rotY + Math.PI, chairWorld: null, chairWorld2: null };
+    zones[dept] = { group: g, deskFacingRotY: cfg.rotY + Math.PI, chairWorlds: null };
   });
 
   scene.updateMatrixWorld(true);
   DEPT_ORDER.forEach(function (dept) {
-    zones[dept].chairWorld = zones[dept].group.localToWorld(new THREE.Vector3(0, 0, 1.3));
-    zones[dept].chairWorld2 = zones[dept].group.localToWorld(new THREE.Vector3(1.35, 0, 1.3));
+    zones[dept].chairWorlds = [-1.35, 0, 1.35].map(function (cx) {
+      return zones[dept].group.localToWorld(new THREE.Vector3(cx, 0, 1.3));
+    });
   });
 
   /* ---------------- Agents (anime-style humanoids) ---------------- */
@@ -503,13 +505,12 @@
     return agent;
   }
 
-  // Couch row (5) + cushion row (5), all facing the TV.
-  var couchX = [-3.6, -1.8, 0, 1.8, 3.6];
+  // Couch row (8) + cushion row (7), all facing the TV.
   AGENT_DEFS.forEach(function (def, i) {
-    if (i < 5) {
-      makeAgent(def, new THREE.Vector3(couchX[i], 0.45, -5.15), Math.PI);
+    if (i < 8) {
+      makeAgent(def, new THREE.Vector3(-6.3 + i * 1.8, 0.45, -5.15), Math.PI);
     } else {
-      makeAgent(def, cushionSpots[i - 5].clone(), Math.PI);
+      makeAgent(def, cushionSpots[i - 8].clone(), Math.PI);
     }
   });
 
@@ -520,12 +521,13 @@
     return a + d * t;
   }
 
-  // Side-by-side walk lanes: the two agents of a team take offset lanes
-  // (one left, one right) so teams walking at once don't pass through each other.
+  // Side-by-side walk lanes: the three agents of a team take offset lanes
+  // (left, centre, right) so teams don't walk through each other.
   function laneVia(from, to, agent) {
     var mid = from.clone().lerp(to, 0.5);
-    var lane = (agentsByDept[agent.dept][0] === agent) ? -1 : 1;
-    mid.x = Math.max(-12, Math.min(12, mid.x + lane * 0.9));
+    var idx = agentsByDept[agent.dept].indexOf(agent);
+    var lane = (idx - 1) * 0.9; // -0.9, 0, +0.9
+    mid.x = Math.max(-12, Math.min(12, mid.x + lane));
     mid.z = Math.max(-9, Math.min(9, mid.z));
     return mid;
   }
@@ -577,123 +579,84 @@
     renderAgents();
   }
 
-  /* ---------------- Ticket flow (up to 3 tickets at once) ---------------- */
-  function activeTickets() {
-    return queue.filter(function (t) { return t.status === 'In Progress'; });
+  /* ---------------- Ticket flow (one ticket at a time, 3-agent teams) ---------------- */
+  function setBusy(b) {
+    busy = b;
+    btnNew.disabled = b;
   }
 
-  function activeCount() { return activeTickets().length; }
-
-  function ticketProgress(t) {
-    return (t.stageIdx + t.stageProgress) / STAGES.length;
+  function setProgress(frac) {
+    var pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
+    progressFill.style.width = pct + '%';
+    progressLabel.textContent = pct + '%';
   }
 
-  function updateOfficePill() {
-    var n = activeCount();
-    if (n === 0) {
-      officePill.textContent = '🛋️ Idle — agents relaxing';
-    } else {
-      officePill.textContent = '🔨 ' + n + (n === 1 ? ' ticket' : ' tickets') + ' in progress';
-    }
-    btnNew.disabled = n >= MAX_ACTIVE;
+  function teamNames(team) {
+    return team.map(function (a) { return a.name; }).join(' + ');
   }
 
   function startTicket(ticket) {
-    if (ticket.status !== 'Queued') return;
-    if (activeCount() >= MAX_ACTIVE) { renderQueue(); renderActive(); return; }
+    if (busy) return;
     ticket.status = 'In Progress';
-    ticket.stageIdx = 0;
-    ticket.stageState = 'idle';
-    ticket.stageProgress = 0;
-    ticket.team = [];
-    ticket.waitDept = null;
+    currentTicket = ticket;
+    currentStageIdx = 0;
+    setBusy(true);
+    currentTitle.textContent = ticket.id + ' — ' + ticket.title + '  (' + ticket.type + ')';
     renderQueue();
-    renderActive();
-    tryStage(ticket);
+    runStage();
   }
 
-  // Try to move a ticket into its next stage. If that department's team is
-  // busy with another ticket, the ticket waits in line for that team.
-  function tryStage(ticket) {
-    if (ticket.status !== 'In Progress') return;
-    if (ticket.stageIdx >= STAGES.length) { finishTicket(ticket); return; }
-    var stage = STAGES[ticket.stageIdx];
-    var dept = stage.dept;
-    if (teamBusy[dept]) {
-      if (ticket.stageState !== 'waiting' || ticket.waitDept !== dept) {
-        ticket.stageState = 'waiting';
-        ticket.waitDept = dept;
-        waitQueues[dept].push(ticket);
-        renderQueue();
-        renderActive();
-      }
-      return;
-    }
-    teamBusy[dept] = ticket;
-    ticket.stageState = 'walking';
-    ticket.waitDept = null;
-    var team = agentsByDept[dept].slice(); // multi-agent per task: the whole dept team
-    ticket.team = team;
+  function runStage() {
+    if (!currentTicket) return;
+    if (currentStageIdx >= STAGES.length) { finishTicket(); return; }
+    var stage = STAGES[currentStageIdx];
+    var team = agentsByDept[stage.dept].slice(); // 3-agent team per task
+    stageAgents = team;
+    stageLabel.textContent = stage.dept;
+    stageLabel.classList.add('active');
+    currentStatus.textContent = 'Status: ' + stage.status + ' — team: ' + teamNames(team);
+    officePill.textContent = '🔨 In ' + stage.dept + ' — ' + currentTicket.title;
     var arrived = 0;
     team.forEach(function (agent, i) {
-      agent.doing = 'Walking to ' + dept + ' desk 🚶';
-      agentWalkTo(agent, i === 0 ? zones[dept].chairWorld : zones[dept].chairWorld2, function () {
+      agent.doing = 'Walking to ' + stage.dept + ' desk 🚶';
+      agentWalkTo(agent, zones[stage.dept].chairWorlds[i], function () {
         agentSitAtDesk(agent);
-        agent.doing = 'Working on "' + ticket.title + '" with ' + team[1 - i].name + ' ⌨️';
+        var mates = team.filter(function (a) { return a !== agent; }).map(function (a) { return a.name; }).join(' + ');
+        agent.doing = 'Working on "' + currentTicket.title + '" with ' + mates + ' ⌨️';
         renderAgents();
         arrived += 1;
         if (arrived === team.length) {
-          ticket.stageState = 'working';
-          ticket.workStart = performance.now();
-          renderQueue();
-          renderActive();
+          workPhase = true;
+          workStart = performance.now();
         }
       });
     });
-    renderQueue();
-    renderActive();
     renderAgents();
-    updateOfficePill();
   }
 
-  // A stage's work is done: free the team, send it home, wake the next
-  // ticket waiting for that team, and move this ticket on.
-  function completeStage(ticket) {
-    var stage = STAGES[ticket.stageIdx];
-    var dept = stage.dept;
-    ticket.stageIdx += 1;
-    ticket.stageProgress = 0;
-    ticket.stageState = 'idle';
-    var team = ticket.team;
-    ticket.team = [];
-    teamBusy[dept] = null;
-    team.forEach(function (a) { agentWalkHome(a); });
+  function finishTicket() {
+    currentTicket.status = 'Done';
+    currentTicket = null;
+    stageAgents = [];
+    workPhase = false;
+    setBusy(false);
+    setProgress(0);
+    stageLabel.textContent = 'Couch time';
+    stageLabel.classList.remove('active');
+    currentTitle.textContent = 'No ticket in progress — agents are watching Netflix.';
+    currentStatus.textContent = 'Status: Idle';
+    officePill.textContent = '🛋️ Idle — agents relaxing';
     renderQueue();
-    renderActive();
-    var next = waitQueues[dept].shift();
-    if (next) tryStage(next);
-    tryStage(ticket);
-  }
-
-  function finishTicket(ticket) {
-    ticket.status = 'Done';
-    ticket.stageState = 'idle';
-    ticket.stageProgress = 1;
-    ticket.team = [];
-    ticket.waitDept = null;
-    renderQueue();
-    renderActive();
-    updateOfficePill();
   }
 
   btnNew.addEventListener('click', function () {
-    if (activeCount() >= MAX_ACTIVE) return;
+    if (busy) return;
     var next = null;
     for (var i = 0; i < queue.length; i++) {
       if (queue[i].status === 'Queued') { next = queue[i]; break; }
     }
     if (!next) {
-      queueHint.textContent = 'Queue is empty — add a ticket below.';
+      currentStatus.textContent = 'Status: Queue is empty — add a ticket below.';
       return;
     }
     startTicket(next);
@@ -704,20 +667,29 @@
     var title = titleInput.value.trim();
     if (!title) return;
     customCount += 1;
-    queue.push(freshTicket({
+    queue.push({
       id: 'AE-' + (200 + customCount),
       title: title,
       type: typeSelect.value,
       status: 'Queued'
-    }));
+    });
     titleInput.value = '';
     renderQueue();
   });
 
   btnReset.addEventListener('click', function () {
-    queue = DEMO_TICKETS.map(function (t) { return freshTicket(t); });
+    currentTicket = null;
+    stageAgents = [];
+    workPhase = false;
+    setBusy(false);
+    setProgress(0);
+    stageLabel.textContent = 'Couch time';
+    stageLabel.classList.remove('active');
+    currentTitle.textContent = 'No ticket in progress — agents are watching Netflix.';
+    currentStatus.textContent = 'Status: Idle';
+    officePill.textContent = '🛋️ Idle — agents relaxing';
+    queue = DEMO_TICKETS.map(function (t) { return Object.assign({}, t); });
     customCount = 0;
-    DEPT_ORDER.forEach(function (d) { teamBusy[d] = null; waitQueues[d] = []; });
     agents.forEach(function (a) {
       a.move = null;
       a.state = 'idle';
@@ -729,55 +701,30 @@
       a.armL.rotation.x = 0; a.armR.rotation.x = 0;
     });
     renderQueue();
-    renderActive();
     renderAgents();
-    updateOfficePill();
   });
 
   /* ---------------- Side panel rendering ---------------- */
-  function ticketStatusText(t) {
-    if (t.status === 'Queued') return 'Queued — click to start';
-    if (t.status === 'Done') return 'Done 🎉';
-    if (t.stageState === 'waiting') return 'Waiting for ' + t.waitDept + ' team ⏳';
-    var stage = STAGES[t.stageIdx];
-    if (!stage) return 'Finishing up…';
-    var names = t.team.map(function (a) { return a.name; }).join(' + ');
-    if (t.stageState === 'walking') return 'Heading to ' + stage.dept + ' desk…';
-    return stage.dept + (names ? ' — ' + names : '');
-  }
-
   function renderQueue() {
     queueList.innerHTML = '';
     var queued = 0;
     queue.forEach(function (t) {
       if (t.status === 'Queued') queued += 1;
       var li = document.createElement('li');
-      li.className = 'ticket-card' +
-        (t.status === 'In Progress' ? ' active' : '') +
-        (t.status === 'Done' ? ' done' : '') +
-        (t.stageState === 'waiting' ? ' waiting' : '');
+      li.className = 'ticket-card' + (t.status === 'In Progress' ? ' active' : '') + (t.status === 'Done' ? ' done' : '');
       var badgeClass = 'badge-' + t.type.toLowerCase();
-      var pillClass = t.status === 'In Progress'
-        ? (t.stageState === 'waiting' ? ' waiting' : ' in-progress')
-        : (t.status === 'Done' ? ' done' : '');
-      var pillText = t.status === 'In Progress'
-        ? (t.stageState === 'waiting' ? 'Waiting' : 'In Progress')
-        : t.status;
       li.innerHTML =
         '<div class="ticket-top">' +
           '<span class="ticket-id">' + t.id + '</span>' +
           '<span class="ticket-title"></span>' +
           '<span class="badge ' + badgeClass + '">' + t.type + '</span>' +
         '</div>' +
-        '<div class="ticket-status">Status: <span class="status-pill' + pillClass + '">' + pillText + '</span></div>' +
-        '<div class="ticket-detail"></div>' +
-        (t.status === 'In Progress'
-          ? '<div class="ticket-progress" data-tid="' + t.id + '"><div class="mini-fill" style="width:0%"></div></div>'
-          : '');
+        '<div class="ticket-status">Status: <span class="status-pill' +
+          (t.status === 'In Progress' ? ' in-progress' : t.status === 'Done' ? ' done' : '') +
+          '">' + t.status + '</span></div>';
       li.querySelector('.ticket-title').textContent = t.title;
-      li.querySelector('.ticket-detail').textContent = ticketStatusText(t);
       if (t.status === 'Queued') {
-        li.title = activeCount() >= MAX_ACTIVE ? '3 tickets already running — wait for a slot' : 'Click to start this ticket';
+        li.title = 'Click to start this ticket';
         li.addEventListener('click', function () { startTicket(t); });
       }
       queueList.appendChild(li);
@@ -789,52 +736,6 @@
       queueList.appendChild(empty);
     }
     ticketCount.textContent = String(queued);
-    queueHint.textContent = activeCount() >= MAX_ACTIVE
-      ? '3 tickets running — new tickets wait for a free slot.'
-      : 'Click a queued ticket to start it.';
-    updateOfficePill();
-  }
-
-  // "Now working on" card: one row per active ticket, each with its own
-  // stage, team and progress bar.
-  function renderActive() {
-    var active = activeTickets();
-    stageLabel.textContent = active.length === 0 ? 'Couch time' : active.length + ' active';
-    stageLabel.classList.toggle('active', active.length > 0);
-    activeList.innerHTML = '';
-    if (active.length === 0) {
-      var idle = document.createElement('div');
-      idle.className = 'current-title';
-      idle.textContent = 'No ticket in progress — agents are watching Netflix.';
-      activeList.appendChild(idle);
-      return;
-    }
-    active.forEach(function (t) {
-      var pct = Math.round(ticketProgress(t) * 100);
-      var row = document.createElement('div');
-      row.className = 'active-row';
-      row.setAttribute('data-tid', t.id);
-      row.innerHTML =
-        '<div class="active-row-top"><span class="ticket-id">' + t.id + '</span>' +
-        '<span class="active-row-title"></span>' +
-        '<span class="mini-pct">' + pct + '%</span></div>' +
-        '<div class="active-row-status"></div>' +
-        '<div class="progress-track"><div class="progress-fill mini-fill" style="width:' + pct + '%"></div></div>';
-      row.querySelector('.active-row-title').textContent = t.title + '  (' + t.type + ')';
-      row.querySelector('.active-row-status').textContent = ticketStatusText(t);
-      activeList.appendChild(row);
-    });
-  }
-
-  // Progress bars refresh in place (no DOM rebuild) a few times a second.
-  function updateProgressUI() {
-    activeTickets().forEach(function (t) {
-      var pct = Math.round(ticketProgress(t) * 100);
-      var fills = document.querySelectorAll('[data-tid="' + t.id + '"] .mini-fill');
-      for (var i = 0; i < fills.length; i++) fills[i].style.width = pct + '%';
-      var pcts = document.querySelectorAll('[data-tid="' + t.id + '"] .mini-pct');
-      for (var j = 0; j < pcts.length; j++) pcts[j].textContent = pct + '%';
-    });
   }
 
   function renderAgents() {
@@ -855,7 +756,6 @@
 
   /* ---------------- Animation loop ---------------- */
   var clock = new THREE.Clock();
-  var lastUiTick = 0; // throttles progress-bar DOM updates
 
   function animate() {
     requestAnimationFrame(animate);
@@ -904,29 +804,31 @@
       }
     });
 
-    // Work progress: each active ticket's team types away at its own desk.
-    activeTickets().forEach(function (t) {
-      if (t.stageState !== 'working') return;
-      var p = (performance.now() - t.workStart) / WORK_MS;
+    // Work progress for the current stage (whole 3-agent team works together).
+    if (workPhase && currentTicket && stageAgents.length) {
+      var p = (performance.now() - workStart) / WORK_MS;
       if (p >= 1) {
-        t.stageProgress = 1;
-        completeStage(t);
+        workPhase = false;
+        setProgress((currentStageIdx + 1) / STAGES.length);
+        var doneTeam = stageAgents.slice();
+        stageAgents = [];
+        currentStageIdx += 1;
+        var homeCount = 0;
+        doneTeam.forEach(function (a) {
+          agentWalkHome(a, function () {
+            homeCount += 1;
+            if (homeCount === doneTeam.length) runStage();
+          });
+        });
       } else {
-        t.stageProgress = p;
+        setProgress((currentStageIdx + p) / STAGES.length);
       }
-    });
-
-    // Refresh the progress bars a few times a second, not every frame.
-    if (t - lastUiTick > 0.25) {
-      lastUiTick = t;
-      updateProgressUI();
     }
 
     renderer.render(scene, camera);
   }
 
   renderQueue();
-  renderActive();
   renderAgents();
   animate();
 })();

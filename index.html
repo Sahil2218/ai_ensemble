@@ -12,7 +12,7 @@
       <div class="logo">AE</div>
       <div>
         <h1>AI Ensembles &mdash; 3D Anime Office</h1>
-        <p class="subtitle">Watch up to 3 Jira tickets travel through the office at once &mdash; Product &rarr; Engineering &rarr; QA &rarr; Review &rarr; DevOps</p>
+        <p class="subtitle">Every ticket is worked by a team of 3 agents &mdash; Product &rarr; Engineering &rarr; QA &rarr; Review &rarr; DevOps</p>
       </div>
     </div>
     <div class="header-right">
@@ -36,8 +36,13 @@
           <span class="now-working-label">Now working on</span>
           <span class="stage-badge" id="stage-label">Couch time</span>
         </div>
-        <div id="active-list" class="active-list">
-          <div class="current-title">No ticket in progress &mdash; agents are watching Netflix.</div>
+        <div class="current-title" id="current-title">No ticket in progress &mdash; agents are watching Netflix.</div>
+        <div class="status-row">
+          <span id="current-status" class="status-text">Status: Idle</span>
+          <span id="progress-label" class="progress-label">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
         </div>
       </div>
 
@@ -61,7 +66,7 @@
     <aside class="side-panel">
       <section class="panel-section">
         <h2>Ticket queue <span class="count-badge" id="ticket-count">4</span></h2>
-        <p class="panel-hint" id="queue-hint">Click a queued ticket to start it.</p>
+        <p class="panel-hint">Click a queued ticket to start it.</p>
         <ul id="queue-list" class="queue-list"></ul>
       </section>
 
